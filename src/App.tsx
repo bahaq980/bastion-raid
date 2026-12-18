@@ -120,6 +120,12 @@ export function App() {
   const [selectedUnitId, setSelectedUnitId] = useState<string>(UNITS[0].id);
   const [selectedAbilityId, setSelectedAbilityId] = useState<string | null>(null);
   const [selectedUnitUids, setSelectedUnitUids] = useState<string[]>([]);
+  const [selectionBox, setSelectionBox] = useState<{
+    startX: number;
+    startY: number;
+    endX: number;
+    endY: number;
+  } | null>(null);
   const [multiSelectMode, setMultiSelectMode] = useState(false);
   const [unitGroups, setUnitGroups] = useState<{ G1: string[]; G2: string[] }>({ G1: [], G2: [] });
   const [speedMultiplier, setSpeedMultiplier] = useState<1 | 2>(1);
@@ -130,6 +136,13 @@ export function App() {
   const engineRef = useRef<BattleEngine | null>(null);
   const shakeRef = useRef(0);
   const draggingUidRef = useRef<string | null>(null);
+  const selectionBoxRef = useRef<{
+    startX: number;
+    startY: number;
+    endX: number;
+    endY: number;
+  } | null>(null);
+  const raidDownRef = useRef<{ gx: number; gy: number; cellX: number; cellY: number } | null>(null);
 
   useEffect(() => {
     void storage.loadProfile().then(setProfile);
@@ -558,13 +571,14 @@ export function App() {
         effects: engine?.effects ?? [],
         hoverCell,
         selectedUnitUids: new Set(selectedUnitUids),
+        selectionBox,
         showDropZone: !selectedAbilityId,
         abilityPreview: abilityDef ? { radius: abilityDef.radius, color: abilityDef.color } : null,
         timeSec,
         shakeIntensity: shakeRef.current,
       };
     },
-    [mode, profile.base.buildings, powerGrid, hoverCell, selectedUid, selectedBot, selectedAbilityId, selectedUnitUids]
+    [mode, profile.base.buildings, powerGrid, hoverCell, selectedUid, selectedBot, selectedAbilityId, selectedUnitUids, selectionBox]
   );
 
   const engine = engineRef.current;
@@ -788,7 +802,7 @@ export function App() {
       <div className="border-b border-slate-800/60 bg-slate-900/40 px-4 py-1.5 text-center text-xs text-slate-300">
         {mode === 'build' && 'Соедини турели с Ядром через Реле. Нажми «В атаку!», когда база готова.'}
         {mode === 'scout' && 'Красная рамка — зона высадки. Найди слабое Реле, чтобы отключить турели.'}
-        {mode === 'raid' && !isPracticeRaid && 'Выбери юнита внизу и кликай по красной зоне. Не забудь EMP и Дым.'}
+        {mode === 'raid' && !isPracticeRaid && 'Выбери юнита и кликай по красной зоне. Зажми мышь на поле, чтобы выделить отряд рамкой.'}
         {mode === 'raid' && isPracticeRaid && (() => {
           const relayDown = engine?.buildings.some((b) => b.typeId === 'relay' && b.destroyed);
           if (relayDown) return 'Тренировка: Реле уничтожено — турели справа отключились! Добей Ядро.';
@@ -809,6 +823,65 @@ export function App() {
                 if (mode === 'build') handleBuildCellClick(x, y);
                 else if (mode === 'raid') handleRaidCellClick(x, y);
               }}
+              onGridPointerDown={(gx, gy, cellX, cellY) => {
+                if (mode === 'raid') {
+                  raidDownRef.current = { gx, gy, cellX, cellY };
+                  selectionBoxRef.current = null;
+                  setSelectionBox(null);
+                }
+              }}
+              onGridPointerMove={(gx, gy, _cellX, _cellY, isDragging) => {
+                if (mode === 'raid' && raidDownRef.current && isDragging) {
+                  const box = {
+                    startX: raidDownRef.current.gx,
+                    startY: raidDownRef.current.gy,
+                    endX: gx,
+                    endY: gy,
+                  };
+                  selectionBoxRef.current = box;
+                  setSelectionBox(box);
+                }
+              }}
+              onGridPointerUp={(_gx, _gy, _cellX, _cellY, dragged) => {
+                if (mode !== 'raid') return;
+                const down = raidDownRef.current;
+                const box = selectionBoxRef.current;
+                raidDownRef.current = null;
+                selectionBoxRef.current = null;
+                setSelectionBox(null);
+
+                if (dragged && box && engineRef.current) {
+                  const minX = Math.min(box.startX, box.endX);
+                  const maxX = Math.max(box.startX, box.endX);
+                  const minY = Math.min(box.startY, box.endY);
+                  const maxY = Math.max(box.startY, box.endY);
+                  const picked = engineRef.current.units
+                    .filter((u) => {
+                      if (u.hp <= 0) return false;
+                      const ux = u.x + 0.5;
+                      const uy = u.y + 0.5;
+                      return (
+                        ux >= minX - 0.35 &&
+                        ux <= maxX + 0.35 &&
+                        uy >= minY - 0.35 &&
+                        uy <= maxY + 0.35
+                      );
+                    })
+                    .map((u) => u.uid);
+                  if (picked.length > 0) {
+                    setSelectedUnitUids(picked);
+                    setSelectedAbilityId(null);
+                    notify(`Выделено юнитов: ${picked.length}`);
+                  } else {
+                    setSelectedUnitUids([]);
+                  }
+                  return;
+                }
+
+                if (!dragged && down) {
+                  handleRaidCellClick(down.cellX, down.cellY);
+                }
+              }}
               onCellPointerDown={(x, y) => {
                 if (mode === 'build') {
                   const existing = profile.base.buildings.find((b) => b.x === x && b.y === y);
@@ -819,8 +892,6 @@ export function App() {
                     return;
                   }
                   handleBuildCellClick(x, y);
-                } else if (mode === 'raid') {
-                  handleRaidCellClick(x, y);
                 }
               }}
               onCellDragMove={(x, y) => {

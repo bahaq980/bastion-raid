@@ -22,6 +22,7 @@ export interface RenderState {
   hoverCell?: { x: number; y: number } | null;
   selectedUid?: string | null;
   selectedUnitUids?: Set<string>;
+  selectionBox?: { startX: number; startY: number; endX: number; endY: number } | null;
   abilityPreview?: { radius: number; color: string } | null;
   showDropZone?: boolean;
   timeSec: number;
@@ -960,6 +961,25 @@ export function renderBoard(
       }
       ctx.restore();
     }
+  }
+
+  // Drag-selection marquee box
+  if (state.selectionBox) {
+    const { startX, startY, endX, endY } = state.selectionBox;
+    const minX = Math.min(startX, endX) * cellSize;
+    const minY = Math.min(startY, endY) * cellSize;
+    const w = Math.abs(endX - startX) * cellSize;
+    const h = Math.abs(endY - startY) * cellSize;
+    ctx.save();
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.14)';
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.92)';
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([5, 3]);
+    ctx.beginPath();
+    ctx.roundRect(minX, minY, w, h, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 
   ctx.restore();

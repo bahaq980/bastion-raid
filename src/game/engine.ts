@@ -494,7 +494,39 @@ export class BattleEngine {
 
     // 2. Squad-aware priority logic
     if (priority === 'wall_relay') {
-      // Sappers help break the exact wall that tanks/allies are already focusing!
+      // First check for open, directly reachable power buildings (relay, then nearby core)
+      const openRelays = candidates.filter((b) => b.typeId === 'relay');
+      const nearestRelay = this.findNearestFromList(u.x, u.y, openRelays);
+      if (nearestRelay) {
+        const relayPath = findPath(
+          { x: u.x, y: u.y },
+          { x: nearestRelay.x, y: nearestRelay.y },
+          blockedSet,
+          false
+        );
+        const directDist = Math.hypot(nearestRelay.x - u.x, nearestRelay.y - u.y);
+        if (relayPath && relayPath.length <= directDist + 5) {
+          return nearestRelay;
+        }
+      }
+
+      const openCore = candidates.find((b) => b.typeId === 'core');
+      if (openCore) {
+        const coreDist = Math.hypot(openCore.x - u.x, openCore.y - u.y);
+        if (coreDist <= 5.5) {
+          const corePath = findPath(
+            { x: u.x, y: u.y },
+            { x: openCore.x, y: openCore.y },
+            blockedSet,
+            false
+          );
+          if (corePath && corePath.length <= coreDist + 4) {
+            return openCore;
+          }
+        }
+      }
+
+      // If no open generator is right there, help tanks/allies break the same wall
       const allyWall = this.findAllyFocusedWall(u, 6.5);
       if (allyWall) return allyWall;
 
