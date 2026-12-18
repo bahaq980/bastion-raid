@@ -4,6 +4,7 @@ export const CURRENT_SCHEMA_VERSION = 1;
 export type BuildingCategory = 'core' | 'power' | 'defense' | 'turret' | 'trap' | 'economy';
 export type TargetingMode = 'nearest' | 'highest_hp';
 export type UnitPriority = 'nearest' | 'wall_relay' | 'relay_core';
+export type TargetCategory = 'power' | 'turret' | 'wall';
 
 export interface BuildingLevelDef {
   level: number;
@@ -145,10 +146,11 @@ export interface SimUnit {
   smokeTimer: number;
   attackCooldown: number;
   targetUid: string | null;
+  manualTargetUid?: string | null;
+  targetCategories?: TargetCategory[];
   path: Array<{ x: number; y: number }>;
   repathTimer: number;
   pathGridVersion?: number;
-  manualTargetUid?: string | null;
   facingAngle?: number;
   state?: 'idle' | 'moving' | 'attacking' | 'stunned';
   stuckTimer?: number;

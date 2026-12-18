@@ -17,6 +17,7 @@ import {
   type SimEffect,
   type SimProjectile,
   type SimUnit,
+  type TargetCategory,
 } from './types';
 
 export interface EngineCallbacks {
@@ -127,7 +128,24 @@ export class BattleEngine {
     for (const u of this.units) {
       if (u.hp <= 0 || !idSet.has(u.uid)) continue;
       u.manualTargetUid = targetUid;
+      if (targetUid) {
+        u.targetCategories = undefined;
+      }
       u.targetUid = targetUid;
+      u.path = [];
+      u.repathTimer = 0;
+      u.stuckTimer = 0;
+    }
+  }
+
+  public setTargetCategories(unitUids: string[], categories: TargetCategory[]): void {
+    const idSet = new Set(unitUids);
+    const cleaned = categories.length > 0 ? [...categories] : undefined;
+    for (const u of this.units) {
+      if (u.hp <= 0 || !idSet.has(u.uid)) continue;
+      u.targetCategories = cleaned;
+      u.manualTargetUid = null;
+      u.targetUid = null;
       u.path = [];
       u.repathTimer = 0;
       u.stuckTimer = 0;
@@ -407,6 +425,50 @@ export class BattleEngine {
     }
   }
 
+  private matchesTargetCategories(b: SimBuilding, categories: TargetCategory[]): boolean {
+    for (const cat of categories) {
+      if (cat === 'power' && (b.typeId === 'core' || b.typeId === 'relay')) return true;
+      if (cat === 'turret' && (b.typeId === 'turret' || b.typeId === 'mortar' || b.typeId === 'laser')) {
+        return true;
+      }
+      if (cat === 'wall' && b.typeId === 'wall') return true;
+    }
+    return false;
+  }
+
+  private findAllyFocusedWall(
+    u: SimUnit,
+    maxDist: number
+  ): SimBuilding | undefined {
+    const wallScores = new Map<string, { building: SimBuilding; score: number }>();
+    for (const ally of this.units) {
+      if (ally.uid === u.uid || ally.hp <= 0 || !ally.targetUid) continue;
+      const b = this.buildings.find((item) => item.uid === ally.targetUid && !item.destroyed && item.typeId === 'wall');
+      if (!b) continue;
+      const distToUnit = Math.hypot(b.x - u.x, b.y - u.y);
+      if (distToUnit > maxDist) continue;
+      const weight = ally.typeId === 'tank' ? 3 : ally.state === 'attacking' ? 2 : 1;
+      const existing = wallScores.get(b.uid);
+      if (existing) {
+        existing.score += weight;
+      } else {
+        wallScores.set(b.uid, { building: b, score: weight });
+      }
+    }
+
+    let best: { building: SimBuilding; score: number } | undefined;
+    for (const entry of wallScores.values()) {
+      if (!best || entry.score > best.score) {
+        best = entry;
+      } else if (entry.score === best.score) {
+        const dNew = Math.hypot(entry.building.x - u.x, entry.building.y - u.y);
+        const dOld = Math.hypot(best.building.x - u.x, best.building.y - u.y);
+        if (dNew < dOld) best = entry;
+      }
+    }
+    return best?.building;
+  }
+
   private pickUnitTarget(
     u: SimUnit,
     priority: string,
@@ -416,7 +478,26 @@ export class BattleEngine {
     const candidates = this.buildings.filter((b) => !b.destroyed && b.typeId !== 'mine');
     if (candidates.length === 0) return undefined;
 
+    // 1. User-selected quick command categories (multi-choice)
+    if (u.targetCategories && u.targetCategories.length > 0) {
+      const matched = candidates.filter((b) => this.matchesTargetCategories(b, u.targetCategories!));
+      if (matched.length > 0) {
+        if (u.targetCategories.includes('wall')) {
+          const allyWall = this.findAllyFocusedWall(u, 7.0);
+          if (allyWall && matched.some((m) => m.uid === allyWall.uid)) {
+            return allyWall;
+          }
+        }
+        return this.findNearestFromList(u.x, u.y, matched);
+      }
+    }
+
+    // 2. Squad-aware priority logic
     if (priority === 'wall_relay') {
+      // Sappers help break the exact wall that tanks/allies are already focusing!
+      const allyWall = this.findAllyFocusedWall(u, 6.5);
+      if (allyWall) return allyWall;
+
       const preferred = candidates.filter((b) => b.typeId === 'wall' || b.typeId === 'relay');
       if (preferred.length > 0) {
         return this.findNearestFromList(u.x, u.y, preferred);
@@ -428,7 +509,7 @@ export class BattleEngine {
       }
     }
 
-    // For ground units, prefer reachable non-wall targets if any
+    // 3. For ground units, prefer reachable non-wall targets; otherwise assist ally on same wall
     if (!flying) {
       const nonWalls = candidates.filter((b) => b.typeId !== 'wall');
       const nearestNonWall = this.findNearestFromList(u.x, u.y, nonWalls);
@@ -436,6 +517,8 @@ export class BattleEngine {
         const path = findPath({ x: u.x, y: u.y }, { x: nearestNonWall.x, y: nearestNonWall.y }, blockedSet, false);
         if (path) return nearestNonWall;
       }
+      const allyWall = this.findAllyFocusedWall(u, 4.5);
+      if (allyWall) return allyWall;
     }
 
     return this.findNearestFromList(u.x, u.y, candidates);

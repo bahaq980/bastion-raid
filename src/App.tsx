@@ -64,6 +64,7 @@ import {
   type BotBase,
   type PlacedBuilding,
   type PlayerProfile,
+  type TargetCategory,
 } from './game/types';
 
 type ScreenMode = 'menu' | 'build' | 'scout' | 'raid';
@@ -1408,6 +1409,56 @@ export function App() {
 
                     <div className="mt-2 rounded-lg bg-cyan-500/15 px-2 py-1 text-[10px] font-medium text-cyan-100">
                       Нажми на здание на поле, чтобы атаковать его
+                    </div>
+
+                    <div className="mt-2">
+                      <div className="mb-1 text-[10px] font-semibold text-slate-400">
+                        Быстрые команды (можно несколько):
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {([
+                          { id: 'power', label: 'Питающие' },
+                          { id: 'turret', label: 'Атакующие' },
+                          { id: 'wall', label: 'Стены' },
+                        ] as Array<{ id: TargetCategory; label: string }>).map((cat) => {
+                          const currentCats = selectedAlive[0]?.targetCategories ?? [];
+                          const active = currentCats.includes(cat.id);
+                          return (
+                            <button
+                              key={cat.id}
+                              onClick={() => {
+                                const next = active
+                                  ? currentCats.filter((c) => c !== cat.id)
+                                  : [...currentCats, cat.id];
+                                engine.setTargetCategories(
+                                  selectedAlive.map((u) => u.uid),
+                                  next
+                                );
+                                notify(
+                                  next.length > 0
+                                    ? `Команда: ${next
+                                        .map((c) =>
+                                          c === 'power'
+                                            ? 'Питающие'
+                                            : c === 'turret'
+                                            ? 'Атакующие'
+                                            : 'Стены'
+                                        )
+                                        .join(', ')}`
+                                    : 'Авто-выбор цели'
+                                );
+                              }}
+                              className={`rounded-md border px-2 py-1 text-[10px] font-bold transition ${
+                                active
+                                  ? 'border-amber-400 bg-amber-500/25 text-amber-200'
+                                  : 'border-slate-700 bg-slate-900/90 text-slate-300 hover:border-slate-500'
+                              }`}
+                            >
+                              {cat.label}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
                     <div className="mt-2 flex flex-wrap gap-1">
