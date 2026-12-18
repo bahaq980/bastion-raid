@@ -15,6 +15,7 @@ import {
   HelpCircle,
   Home,
   Share2,
+  Shuffle,
 } from 'lucide-react';
 import { EntityIcon } from './components/EntityIcon';
 import { GameCanvas } from './components/GameCanvas';
@@ -37,6 +38,7 @@ import {
 import type { RenderState } from './game/renderer';
 import { sound } from './game/sound';
 import { createDefaultProfile, storage } from './game/storage';
+import { generateRandomBase, loadRaidLevel, saveRaidLevel } from './game/raidGenerator';
 import { buildShareUrl, decodeBaseCode, encodeBaseCode } from './game/shareCode';
 import { TUTORIAL_BOT } from './game/tutorialLevel';
 import {
@@ -88,7 +90,9 @@ export function App() {
   const [hoverCell, setHoverCell] = useState<{ x: number; y: number } | null>(null);
 
   // Scout & Raid state
-  const [selectedBot, setSelectedBot] = useState<BotBase>(BOTS[0]);
+  const [raidLevel, setRaidLevel] = useState<number>(() => loadRaidLevel());
+  const [randomBot, setRandomBot] = useState<BotBase>(() => generateRandomBase(loadRaidLevel()));
+  const [selectedBot, setSelectedBot] = useState<BotBase>(() => randomBot);
   const [scoutTimer, setScoutTimer] = useState(FEATURE_FLAGS.scoutDurationSec);
   const [selectedUnitId, setSelectedUnitId] = useState<string>(UNITS[0].id);
   const [selectedAbilityId, setSelectedAbilityId] = useState<string | null>(null);
@@ -123,6 +127,23 @@ export function App() {
     setStatusMsg(msg);
     setTimeout(() => setStatusMsg((prev) => (prev === msg ? null : prev)), 2600);
   }, []);
+
+  const openRandomScout = useCallback((targetLevel?: number) => {
+    const lvl = targetLevel ?? raidLevel;
+    const generated = generateRandomBase(lvl);
+    setIsPracticeRaid(false);
+    setRandomBot(generated);
+    setSelectedBot(generated);
+    setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
+    setMode('scout');
+  }, [raidLevel]);
+
+  const rerollRandomBot = useCallback(() => {
+    const generated = generateRandomBase(raidLevel);
+    setRandomBot(generated);
+    setSelectedBot(generated);
+    setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
+  }, [raidLevel]);
 
   const powerGrid = useMemo(() => computePowerGrid(profile.base.buildings), [profile.base.buildings]);
 
@@ -206,6 +227,12 @@ export function App() {
             ? { ...rawRes, trophyDelta: 0 }
             : rawRes;
           setBattleResult(res);
+          if (!isPracticeRaid && selectedBot.id.startsWith('random_lvl_') && res.stars >= 1) {
+            const nextLevel = raidLevel + 1;
+            setRaidLevel(nextLevel);
+            saveRaidLevel(nextLevel);
+            notify(`Уровень пройден! Открыт уровень ${nextLevel}`);
+          }
           setProfile((prev) => {
             const updated: PlayerProfile = {
               ...prev,
@@ -226,7 +253,7 @@ export function App() {
       cancelAnimationFrame(rafId);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [mode, speedMultiplier]);
+  }, [mode, speedMultiplier, isPracticeRaid, raidLevel, selectedBot.id, notify]);
 
   const handleBuildCellClick = (x: number, y: number) => {
     const isOuter = x === 0 || x === GRID_SIZE - 1 || y === 0 || y === GRID_SIZE - 1;
@@ -485,11 +512,7 @@ export function App() {
         <MainMenu
           profile={profile}
           onPlay={handlePlayFromMenu}
-          onRaid={() => {
-            setIsPracticeRaid(false);
-            setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
-            setMode('scout');
-          }}
+          onRaid={() => openRandomScout()}
           onPractice={startPracticeRaid}
           onTutorial={() => setShowTutorial(true)}
           onLegend={() => setShowLegend(true)}
@@ -589,10 +612,7 @@ export function App() {
                 Сохранить базу
               </button>
               <button
-                onClick={() => {
-                  setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
-                  setMode('scout');
-                }}
+                onClick={() => openRandomScout()}
                 className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-rose-600 to-amber-600 px-5 py-2 text-sm font-bold text-white shadow-lg shadow-rose-950/50 hover:from-rose-500 hover:to-amber-500"
               >
                 <Swords className="h-4 w-4" />
@@ -836,10 +856,7 @@ export function App() {
                       <Share2 className="h-3.5 w-3.5" />
                     </button>
                     <button
-                      onClick={() => {
-                        setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
-                        setMode('scout');
-                      }}
+                      onClick={() => openRandomScout()}
                       className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 px-3 py-2 text-xs font-bold text-white shadow-lg shadow-rose-950/40 hover:from-rose-500 hover:to-amber-500"
                     >
                       <Swords className="h-4 w-4" />
@@ -957,29 +974,81 @@ export function App() {
 
           {mode === 'scout' && (
             <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/90 p-4">
-              <h3 className="font-bold text-white">Выбор соперника</h3>
-              {opponents.map((bot) => (
-                <button
-                  key={bot.id}
-                  onClick={() => {
-                    setSelectedBot(bot);
-                    setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
-                  }}
-                  className={`w-full rounded-xl border p-3 text-left transition ${
-                    selectedBot.id === bot.id
-                      ? 'border-amber-500 bg-amber-500/10'
-                      : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-white">Рейд · Уровень {raidLevel}</h3>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    randomBot.difficulty === 'easy'
+                      ? 'bg-emerald-500/15 text-emerald-300'
+                      : randomBot.difficulty === 'medium'
+                      ? 'bg-amber-500/15 text-amber-300'
+                      : 'bg-rose-500/15 text-rose-300'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-white">{bot.name}</span>
-                    <span className="text-xs text-emerald-400">{bot.trophies} 🏆</span>
-                  </div>
-                  <div className="mt-1 text-xs text-slate-400">
-                    Лут: {bot.rewardAlloy} Сплава • {bot.rewardCrystal} Кристаллов
-                  </div>
-                </button>
-              ))}
+                  {randomBot.difficulty === 'easy'
+                    ? 'Лёгкий'
+                    : randomBot.difficulty === 'medium'
+                    ? 'Средний'
+                    : 'Сложный'}
+                </span>
+              </div>
+
+              <button
+                onClick={() => {
+                  setSelectedBot(randomBot);
+                  setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
+                }}
+                className={`w-full rounded-xl border p-3 text-left transition ${
+                  selectedBot.id === randomBot.id
+                    ? 'border-amber-500 bg-amber-500/15'
+                    : 'border-slate-700 bg-slate-950/70 hover:border-slate-600'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-bold text-white">{randomBot.name}</span>
+                  <span className="shrink-0 text-xs text-emerald-400">{randomBot.trophies} 🏆</span>
+                </div>
+                <div className="mt-1 text-xs text-slate-300">
+                  Лут: {randomBot.rewardAlloy} Сплава • {randomBot.rewardCrystal} Кристаллов
+                </div>
+              </button>
+
+              <button
+                onClick={rerollRandomBot}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+              >
+                <Shuffle className="h-3.5 w-3.5 text-amber-400" />
+                Другая случайная база
+              </button>
+
+              <div className="border-t border-slate-800 pt-2.5">
+                <div className="mb-1.5 text-[11px] font-medium text-slate-400">Классические базы</div>
+                <div className="space-y-1.5">
+                  {opponents.map((bot) => (
+                    <button
+                      key={bot.id}
+                      onClick={() => {
+                        setSelectedBot(bot);
+                        setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
+                      }}
+                      className={`w-full rounded-lg border px-2.5 py-2 text-left text-xs transition ${
+                        selectedBot.id === bot.id
+                          ? 'border-amber-500 bg-amber-500/10'
+                          : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-white">{bot.name}</span>
+                        <span className="text-[11px] text-emerald-400">{bot.trophies} 🏆</span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-400">
+                        {bot.rewardAlloy} Спл • {bot.rewardCrystal} Кр
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="border-t border-slate-800 pt-3">
                 <div className="mb-1.5 text-[11px] font-medium text-slate-400">Атака по коду / ссылке</div>
                 <div className="flex gap-1.5">
@@ -1109,8 +1178,7 @@ export function App() {
           }}
           onNewRaid={() => {
             setBattleResult(null);
-            setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
-            setMode('scout');
+            openRandomScout();
           }}
         />
       )}
