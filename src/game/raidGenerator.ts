@@ -32,21 +32,13 @@ const NAME_SUFFIXES = [
   'Базальт',
 ];
 
-function randInt(min: number, max: number): number {
-  return Math.floor(Math.random() * (max - min + 1)) + min;
+interface Point {
+  x: number;
+  y: number;
 }
 
 function pick<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
-}
-
-function shuffle<T>(arr: T[]): T[] {
-  const out = [...arr];
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
 }
 
 function key(x: number, y: number): string {
@@ -57,15 +49,11 @@ function inInnerGrid(x: number, y: number): boolean {
   return x >= 1 && x <= GRID_SIZE - 2 && y >= 1 && y <= GRID_SIZE - 2;
 }
 
-function dist(a: { x: number; y: number }, b: { x: number; y: number }): number {
-  return Math.hypot(a.x - b.x, a.y - b.y);
-}
-
 export function loadRaidLevel(): number {
   try {
     const raw = localStorage.getItem(RAID_LEVEL_KEY);
-    const parsed = raw ? parseInt(raw, 10) : 1;
-    return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
   } catch {
     return 1;
   }
@@ -79,184 +67,240 @@ export function saveRaidLevel(level: number): void {
   }
 }
 
-/**
- * Generates a fresh random enemy base scaled to `level`.
- * Guarantees:
- * - All buildings are strictly inside the inner 10x10 area (never on the drop ring).
- * - Zero overlaps and exactly one `core`.
- * - Every generated turret is powered by the core or an active relay (verified via computePowerGrid).
- */
+function rotateCoord(p: Point, rot: 0 | 1 | 2 | 3, mirrorX: boolean): Point {
+  const cx = (GRID_SIZE - 1) / 2;
+  const cy = (GRID_SIZE - 1) / 2;
+  let dx = p.x - cx;
+  let dy = p.y - cy;
+  if (mirrorX) dx = -dx;
+
+  let rx = dx;
+  let ry = dy;
+  if (rot === 1) {
+    rx = -dy;
+    ry = dx;
+  } else if (rot === 2) {
+    rx = -dx;
+    ry = -dy;
+  } else if (rot === 3) {
+    rx = dy;
+    ry = -dx;
+  }
+  return { x: Math.round(cx + rx), y: Math.round(cy + ry) };
+}
+
+function buildRectWalls(x1: number, y1: number, x2: number, y2: number, openings: Point[] = []): Point[] {
+  const openSet = new Set(openings.map((o) => key(o.x, o.y)));
+  const pts: Point[] = [];
+  for (let x = x1; x <= x2; x++) {
+    for (let y = y1; y <= y2; y++) {
+      if (x === x1 || x === x2 || y === y1 || y === y2) {
+        if (!openSet.has(key(x, y))) {
+          pts.push({ x, y });
+        }
+      }
+    }
+  }
+  return pts;
+}
+
+function buildRoomWalls(cx: number, cy: number, halfW: number, halfH: number, openings: Point[] = []): Point[] {
+  return buildRectWalls(cx - halfW, cy - halfH, cx + halfW, cy + halfH, openings);
+}
+
+function pruneIsolatedWalls(buildings: PlacedBuilding[]): PlacedBuilding[] {
+  const walls = buildings.filter((b) => b.typeId === 'wall');
+  const wallKeys = new Set(walls.map((w) => key(w.x, w.y)));
+
+  return buildings.filter((b) => {
+    if (b.typeId !== 'wall') return true;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        if (dx === 0 && dy === 0) continue;
+        if (wallKeys.has(key(b.x + dx, b.y + dy))) return true;
+      }
+    }
+    return false;
+  });
+}
+
+function validateBaseLayout(buildings: PlacedBuilding[], level: number): boolean {
+  const occupied = new Set<string>();
+  let core: PlacedBuilding | null = null;
+  let coreCount = 0;
+
+  for (const b of buildings) {
+    if (!inInnerGrid(b.x, b.y)) return false;
+    const k = key(b.x, b.y);
+    if (occupied.has(k)) return false;
+    occupied.add(k);
+    if (b.typeId === 'core') {
+      core = b;
+      coreCount++;
+    }
+  }
+
+  if (coreCount !== 1 || !core) return false;
+  if (core.x < 2 || core.x > GRID_SIZE - 3 || core.y < 2 || core.y > GRID_SIZE - 3) return false;
+
+  const grid = computePowerGrid(buildings);
+  if (grid.unpoweredTurretUids.size > 0) return false;
+
+  if (level >= 3) {
+    const wallKeys = new Set(buildings.filter((b) => b.typeId === 'wall').map((w) => key(w.x, w.y)));
+    const dirs = [
+      { dx: 1, dy: 0 },
+      { dx: -1, dy: 0 },
+      { dx: 0, dy: 1 },
+      { dx: 0, dy: -1 },
+    ];
+    let coveredDirs = 0;
+    for (const d of dirs) {
+      let hasWall = false;
+      for (let step = 1; step <= 3; step++) {
+        if (wallKeys.has(key(core.x + d.dx * step, core.y + d.dy * step))) {
+          hasWall = true;
+          break;
+        }
+      }
+      if (hasWall) coveredDirs++;
+    }
+    const minDirs = level >= 5 ? 4 : 3;
+    if (coveredDirs < minDirs) return false;
+  }
+
+  return true;
+}
+
+function buildArchetype(level: number, rot: 0 | 1 | 2 | 3, mirrorX: boolean): PlacedBuilding[] {
+  const buildings: PlacedBuilding[] = [];
+  const occupied = new Set<string>();
+  let uidCounter = 0;
+
+  const place = (typeId: string, rawX: number, rawY: number, bLevel: number) => {
+    const p = rotateCoord({ x: rawX, y: rawY }, rot, mirrorX);
+    if (!inInnerGrid(p.x, p.y)) return;
+    const k = key(p.x, p.y);
+    if (occupied.has(k)) return;
+    occupied.add(k);
+    uidCounter += 1;
+    buildings.push({
+      uid: `rg_${uidCounter}`,
+      typeId,
+      x: p.x,
+      y: p.y,
+      level: Math.max(1, Math.min(3, bLevel)),
+    });
+  };
+
+  const bLvl = level >= 7 ? 3 : level >= 4 ? 2 : 1;
+  const wallLvl = level >= 6 ? 2 : 1;
+
+  if (level <= 2) {
+    // Archetype 1: Outpost (U-shaped bastion around core, 1 relay, 2-3 turrets)
+    const walls = buildRoomWalls(5, 5, 2, 2, [
+      { x: 5, y: 7 },
+      { x: 4, y: 7 },
+      { x: 6, y: 7 },
+    ]);
+    for (const w of walls) place('wall', w.x, w.y, wallLvl);
+
+    place('core', 5, 5, bLvl);
+    place('relay', 5, 4, bLvl);
+    place('turret', 4, 4, bLvl);
+    place('turret', 6, 4, bLvl);
+    if (level === 2) place('turret', 5, 6, 1);
+    place('storage', 6, 6, 1);
+    if (level === 2) place('mine', 5, 8, 1);
+  } else if (level <= 4) {
+    // Archetype 2: Citadel (closed 5x5 box around core, 1-2 relays, mortar + turrets)
+    const walls = buildRoomWalls(5, 5, 2, 2);
+    for (const w of walls) place('wall', w.x, w.y, wallLvl);
+
+    place('core', 5, 5, bLvl);
+    place('relay', 4, 5, bLvl);
+    if (level === 4) place('relay', 6, 5, bLvl);
+    place('mortar', 5, 4, bLvl);
+    place('turret', 4, 4, bLvl);
+    place('turret', 6, 4, bLvl);
+    if (level === 4) place('turret', 6, 6, bLvl);
+    place('storage', 2, 5, 1);
+    place('storage', 8, 5, 1);
+    place('mine', 5, 8, 1);
+  } else if (level <= 6) {
+    // Archetype 3: Double Compartment / Cross (core in inner chamber, relay in walled pocket)
+    const outerWalls = buildRectWalls(2, 2, 8, 8, [
+      { x: 5, y: 2 },
+      { x: 5, y: 8 },
+    ]);
+    const innerWalls = buildRoomWalls(5, 5, 1, 1, [{ x: 6, y: 5 }]);
+    for (const w of [...outerWalls, ...innerWalls]) place('wall', w.x, w.y, wallLvl);
+    // Pocket divider around relay
+    place('wall', 7, 4, wallLvl);
+    place('wall', 7, 6, wallLvl);
+
+    place('core', 5, 5, bLvl);
+    place('relay', 7, 5, bLvl);
+    place('relay', 3, 5, bLvl);
+    place('mortar', 4, 3, bLvl);
+    place('laser', 6, 3, bLvl);
+    place('turret', 3, 7, bLvl);
+    place('turret', 7, 7, bLvl);
+    place('storage', 3, 3, 1);
+    place('storage', 7, 3, 1);
+    place('mine', 5, 2, 1);
+    place('mine', 5, 8, 1);
+  } else {
+    // Archetype 4: Fortress / Labyrinth (2 wall layers, 3 relays with redundant power, full defense mix)
+    const outerWalls = buildRectWalls(2, 2, 9, 9, [
+      { x: 2, y: 5 },
+      { x: 9, y: 6 },
+    ]);
+    const innerWalls = buildRoomWalls(5, 5, 2, 2);
+    for (const w of [...outerWalls, ...innerWalls]) place('wall', w.x, w.y, wallLvl);
+
+    place('core', 5, 5, bLvl);
+    place('relay', 4, 5, bLvl);
+    place('relay', 7, 5, bLvl);
+    place('relay', 5, 7, bLvl);
+
+    place('laser', 5, 4, bLvl);
+    place('laser', 6, 6, bLvl);
+    place('mortar', 4, 6, bLvl);
+    place('mortar', 6, 4, bLvl);
+    place('turret', 3, 3, bLvl);
+    place('turret', 8, 3, bLvl);
+    place('turret', 8, 8, bLvl);
+
+    place('storage', 3, 8, 2);
+    place('storage', 8, 5, 2);
+    place('mine', 2, 5, 2);
+    place('mine', 9, 6, 2);
+    place('mine', 5, 1, 2);
+  }
+
+  return pruneIsolatedWalls(buildings);
+}
+
 export function generateRandomBase(level: number): BotBase {
   const safeLevel = Math.max(1, Math.floor(level));
   const difficulty: BotBase['difficulty'] =
     safeLevel <= 2 ? 'easy' : safeLevel <= 5 ? 'medium' : 'hard';
 
-  const occupied = new Set<string>();
-  const buildings: PlacedBuilding[] = [];
-  let uidCounter = 1;
-
-  const place = (typeId: string, x: number, y: number, lvl = 1): boolean => {
-    if (!inInnerGrid(x, y)) return false;
-    const k = key(x, y);
-    if (occupied.has(k)) return false;
-    occupied.add(k);
-    buildings.push({
-      uid: `gen_${safeLevel}_${uidCounter++}`,
-      typeId,
-      x,
-      y,
-      level: Math.max(1, Math.min(3, lvl)),
-    });
-    return true;
-  };
-
-  // Scaling knobs per level
-  const relayCount = safeLevel <= 2 ? 1 : safeLevel <= 5 ? randInt(1, 2) : Math.min(3, 2 + Math.floor((safeLevel - 6) / 3));
-  const turretCount = Math.min(8, 2 + Math.floor(safeLevel * 0.75));
-  const storageCount = safeLevel <= 2 ? 1 : 2;
-  const mineCount = safeLevel <= 2 ? 0 : safeLevel <= 5 ? 1 : 2;
-  const targetWalls = Math.min(20, 4 + safeLevel * 2);
-
-  const turretMaxLevel = safeLevel >= 9 ? 3 : safeLevel >= 4 ? 2 : 1;
-  const wallLevel = safeLevel >= 8 ? 3 : safeLevel >= 4 ? 2 : 1;
-  const coreLevel = safeLevel >= 7 ? 3 : safeLevel >= 3 ? 2 : 1;
-
-  // 1. Place Core (slightly randomized around center)
-  const coreX = randInt(4, 7);
-  const coreY = randInt(4, 7);
-  place('core', coreX, coreY, coreLevel);
-
-  const powerSources: Array<{ x: number; y: number }> = [{ x: coreX, y: coreY }];
-
-  // 2. Place Relays within powerRadius (3) of existing power sources, keeping them spread out
-  for (let r = 0; r < relayCount; r++) {
-    const candidates: Array<{ x: number; y: number }> = [];
-    for (let x = 2; x <= GRID_SIZE - 3; x++) {
-      for (let y = 2; y <= GRID_SIZE - 3; y++) {
-        if (occupied.has(key(x, y))) continue;
-        const nearSource = powerSources.some((s) => dist(s, { x, y }) <= 2.95);
-        const notTooClose = powerSources.every((s) => dist(s, { x, y }) >= 1.9);
-        if (nearSource && notTooClose) {
-          candidates.push({ x, y });
-        }
-      }
-    }
-    if (candidates.length > 0) {
-      const chosen = pick(candidates);
-      const relayLvl = safeLevel >= 6 ? 2 : 1;
-      if (place('relay', chosen.x, chosen.y, relayLvl)) {
-        powerSources.push(chosen);
-      }
+  let chosen: PlacedBuilding[] | null = null;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const rot = (attempt % 4) as 0 | 1 | 2 | 3;
+    const mirror = Math.random() < 0.5;
+    const candidate = buildArchetype(safeLevel, rot, mirror);
+    if (validateBaseLayout(candidate, safeLevel)) {
+      chosen = candidate;
+      break;
     }
   }
 
-  // 3. Build turret pool scaled to level
-  const turretPool: string[] = [];
-  for (let i = 0; i < turretCount; i++) {
-    const roll = Math.random();
-    if (safeLevel <= 2) {
-      turretPool.push('turret');
-    } else if (safeLevel <= 5) {
-      if (roll < 0.55) turretPool.push('turret');
-      else if (roll < 0.85) turretPool.push('mortar');
-      else turretPool.push('laser');
-    } else {
-      if (roll < 0.35) turretPool.push('turret');
-      else if (roll < 0.68) turretPool.push('mortar');
-      else turretPool.push('laser');
-    }
+  if (!chosen) {
+    chosen = buildArchetype(safeLevel, 0, false);
   }
-
-  // Collect all valid cells within powerRadius (3) of placed power sources
-  const poweredCells = (): Array<{ x: number; y: number }> => {
-    const list: Array<{ x: number; y: number }> = [];
-    for (let x = 2; x <= GRID_SIZE - 3; x++) {
-      for (let y = 2; y <= GRID_SIZE - 3; y++) {
-        if (occupied.has(key(x, y))) continue;
-        if (powerSources.some((s) => dist(s, { x, y }) <= 2.95)) {
-          list.push({ x, y });
-        }
-      }
-    }
-    return shuffle(list);
-  };
-
-  for (const tType of turretPool) {
-    const candidates = poweredCells();
-    if (candidates.length === 0) break;
-    // Prefer cells slightly separated from existing turrets so layouts feel tactical
-    const spaced = candidates.find((c) =>
-      buildings
-        .filter((b) => b.typeId === 'turret' || b.typeId === 'mortar' || b.typeId === 'laser')
-        .every((b) => dist(b, c) >= 1.5)
-    );
-    const chosen = spaced ?? candidates[0];
-    const lvl = turretMaxLevel > 1 && Math.random() < 0.45 ? turretMaxLevel : Math.max(1, turretMaxLevel - 1);
-    place(tType, chosen.x, chosen.y, lvl);
-  }
-
-  // 4. Place storages near the base
-  const storageCandidates: Array<{ x: number; y: number }> = [];
-  for (let x = 2; x <= GRID_SIZE - 3; x++) {
-    for (let y = 2; y <= GRID_SIZE - 3; y++) {
-      if (occupied.has(key(x, y))) continue;
-      if (dist({ x, y }, { x: coreX, y: coreY }) <= 4.2) {
-        storageCandidates.push({ x, y });
-      }
-    }
-  }
-  for (const c of shuffle(storageCandidates).slice(0, storageCount)) {
-    place('storage', c.x, c.y, safeLevel >= 5 ? 2 : 1);
-  }
-
-  // 5. Place hidden EMP mines near perimeter of the cluster
-  const mineCandidates: Array<{ x: number; y: number }> = [];
-  for (let x = 1; x <= GRID_SIZE - 2; x++) {
-    for (let y = 1; y <= GRID_SIZE - 2; y++) {
-      if (occupied.has(key(x, y))) continue;
-      const d = dist({ x, y }, { x: coreX, y: coreY });
-      if (d >= 2.2 && d <= 4.8) mineCandidates.push({ x, y });
-    }
-  }
-  for (const c of shuffle(mineCandidates).slice(0, mineCount)) {
-    place('mine', c.x, c.y, safeLevel >= 7 ? 2 : 1);
-  }
-
-  // 6. Place walls around the base using a random tactical archetype
-  const archetype = pick(['ring', 'corners', 'cross'] as const);
-  const wallCandidates: Array<{ x: number; y: number }> = [];
-
-  for (let x = 1; x <= GRID_SIZE - 2; x++) {
-    for (let y = 1; y <= GRID_SIZE - 2; y++) {
-      if (occupied.has(key(x, y))) continue;
-      const dx = Math.abs(x - coreX);
-      const dy = Math.abs(y - coreY);
-      const manhattan = dx + dy;
-
-      if (archetype === 'ring') {
-        if (Math.max(dx, dy) === 2 || (Math.max(dx, dy) === 3 && Math.random() < 0.45)) {
-          wallCandidates.push({ x, y });
-        }
-      } else if (archetype === 'corners') {
-        if ((dx === 2 && dy >= 1 && dy <= 2) || (dy === 2 && dx >= 1 && dx <= 2) || manhattan === 4) {
-          wallCandidates.push({ x, y });
-        }
-      } else {
-        // cross / bunker arms
-        if (dx === 1 || dy === 1 || (Math.max(dx, dy) === 2 && Math.random() < 0.5)) {
-          if (manhattan >= 2 && manhattan <= 4) wallCandidates.push({ x, y });
-        }
-      }
-    }
-  }
-
-  for (const c of shuffle(wallCandidates).slice(0, targetWalls)) {
-    place('wall', c.x, c.y, wallLevel);
-  }
-
-  // 7. Final safety check: verify power grid; remove any unpowered turret just in case
-  const grid = computePowerGrid(buildings);
-  const cleaned = buildings.filter((b) => !grid.unpoweredTurretUids.has(b.uid));
 
   const name = `${pick(NAME_PREFIXES)} «${pick(NAME_SUFFIXES)}» · Ур. ${safeLevel}`;
   const trophies = 80 + safeLevel * 45;
@@ -271,6 +315,6 @@ export function generateRandomBase(level: number): BotBase {
     rewardAlloy,
     rewardCrystal,
     schemaVersion: CURRENT_SCHEMA_VERSION,
-    buildings: cleaned,
+    buildings: chosen,
   };
 }
