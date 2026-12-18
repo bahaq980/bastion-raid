@@ -384,6 +384,19 @@ export function renderBoard(
     if (state.mode === 'raid' && typeof simB.hp === 'number' && simB.hp < simB.maxHp) {
       drawHpBar(ctx, b.x * cellSize + 4, b.y * cellSize + 2, cellSize - 8, 4, simB.hp / simB.maxHp, '#10b981');
     }
+
+    // EMP stun countdown arc & badge on turrets
+    if (state.mode === 'raid' && isEmped && simB.empTimer > 0) {
+      const empRatio = Math.max(0, Math.min(1, simB.empTimer / 4));
+      ctx.save();
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, cellSize * 0.42, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * empRatio);
+      ctx.stroke();
+      ctx.restore();
+      drawTimerBadge(ctx, cx, cy - cellSize * 0.44, `${simB.empTimer.toFixed(1)}с`, '#f59e0b');
+    }
   }
 
   // Hover range preview (including mortar dead-zone & mine trigger radius)
@@ -529,6 +542,11 @@ export function renderBoard(
       ctx.restore();
 
       drawHpBar(ctx, cx - cellSize * 0.32, cy - cellSize * 0.4, cellSize * 0.64, 3.5, u.hp / u.maxHp, '#38bdf8');
+      if (u.stunTimer > 0) {
+        drawTimerBadge(ctx, cx, cy - cellSize * 0.56, `${u.stunTimer.toFixed(1)}с`, '#38bdf8');
+      } else if (u.smokeTimer > 0) {
+        drawTimerBadge(ctx, cx, cy - cellSize * 0.56, `${u.smokeTimer.toFixed(1)}с`, '#cbd5e1');
+      }
     }
   }
 
@@ -599,10 +617,28 @@ export function renderBoard(
         ctx.fill();
         ctx.stroke();
       } else if (fx.kind === 'smoke') {
+        const smokeRadius = fx.radius * cellSize;
         ctx.fillStyle = 'rgba(148, 163, 184, 0.32)';
         ctx.beginPath();
-        ctx.arc(cx, cy, fx.radius * cellSize, 0, Math.PI * 2);
+        ctx.arc(cx, cy, smokeRadius, 0, Math.PI * 2);
         ctx.fill();
+
+        ctx.strokeStyle = 'rgba(203, 213, 225, 0.55)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.arc(cx, cy, smokeRadius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, smokeRadius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * alpha);
+        ctx.stroke();
+
+        ctx.globalAlpha = Math.max(0.45, alpha);
+        drawTimerBadge(ctx, cx, cy, `Дым ${fx.ttl.toFixed(1)}с`, '#e2e8f0');
       } else if (fx.kind === 'hit') {
         ctx.fillStyle = fx.color;
         ctx.beginPath();
@@ -678,4 +714,35 @@ function drawHpBar(
   ctx.fillRect(x, y, w, h);
   ctx.fillStyle = color;
   ctx.fillRect(x, y, w * Math.max(0, Math.min(1, ratio)), h);
+}
+
+function drawTimerBadge(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  text: string,
+  color: string
+): void {
+  ctx.save();
+  ctx.font = 'bold 10px sans-serif';
+  const metrics = ctx.measureText(text);
+  const padX = 4;
+  const w = metrics.width + padX * 2;
+  const h = 14;
+  const x = cx - w / 2;
+  const y = cy - h / 2;
+
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, cx, cy + 0.5);
+  ctx.restore();
 }

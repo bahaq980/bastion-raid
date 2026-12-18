@@ -1147,7 +1147,9 @@ export function App() {
                         <EntityIcon id={a.id} size={22} />
                         <div className="min-w-0">
                           <div className="truncate font-semibold text-white">{a.name}</div>
-                          <div className="text-[11px] text-slate-400">Зарядов: {charges}</div>
+                          <div className="text-[11px] text-slate-400">
+                            {a.duration}с · Зарядов: {charges}
+                          </div>
                         </div>
                       </button>
                     );
