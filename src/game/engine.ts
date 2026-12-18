@@ -243,6 +243,11 @@ export class BattleEngine {
     for (const u of this.units) {
       if (u.hp <= 0) continue;
       if (u.smokeTimer > 0) u.smokeTimer = Math.max(0, u.smokeTimer - dt);
+      for (const fx of this.effects) {
+        if (fx.kind === 'smoke' && Math.hypot(u.x - fx.x, u.y - fx.y) <= fx.radius) {
+          u.smokeTimer = Math.max(u.smokeTimer, fx.ttl);
+        }
+      }
       if (u.stunTimer > 0) {
         u.stunTimer = Math.max(0, u.stunTimer - dt);
         u.state = 'stunned';
@@ -504,6 +509,10 @@ export class BattleEngine {
       if (def.category !== 'turret') continue;
       if (!b.powered || b.empTimer > 0) continue;
       if (b.fireCooldown > 0) continue;
+      const inSmoke = this.effects.some(
+        (fx) => fx.kind === 'smoke' && Math.hypot(b.x - fx.x, b.y - fx.y) <= fx.radius
+      );
+      if (inSmoke) continue;
 
       const minRange = def.minRange ?? 0;
       const maxRange = def.attackRange ?? 3.5;

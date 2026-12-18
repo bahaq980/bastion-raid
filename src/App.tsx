@@ -128,6 +128,7 @@ export function App() {
 
   const engineRef = useRef<BattleEngine | null>(null);
   const shakeRef = useRef(0);
+  const draggingUidRef = useRef<string | null>(null);
 
   useEffect(() => {
     void storage.loadProfile().then(setProfile);
@@ -562,7 +563,7 @@ export function App() {
         shakeIntensity: shakeRef.current,
       };
     },
-    [mode, profile.base.buildings, powerGrid, hoverCell, selectedUid, selectedBot, selectedAbilityId]
+    [mode, profile.base.buildings, powerGrid, hoverCell, selectedUid, selectedBot, selectedAbilityId, selectedUnitUids]
   );
 
   const engine = engineRef.current;
@@ -806,6 +807,45 @@ export function App() {
               onCellClick={(x, y) => {
                 if (mode === 'build') handleBuildCellClick(x, y);
                 else if (mode === 'raid') handleRaidCellClick(x, y);
+              }}
+              onCellPointerDown={(x, y) => {
+                if (mode === 'build') {
+                  const existing = profile.base.buildings.find((b) => b.x === x && b.y === y);
+                  if (existing && !movingUid) {
+                    setSelectedUid(existing.uid);
+                    setBuildToolType(null);
+                    draggingUidRef.current = existing.uid;
+                    return;
+                  }
+                  handleBuildCellClick(x, y);
+                } else if (mode === 'raid') {
+                  handleRaidCellClick(x, y);
+                }
+              }}
+              onCellDragMove={(x, y) => {
+                if (mode !== 'build' || !draggingUidRef.current) return;
+                const isOuter = x === 0 || x === GRID_SIZE - 1 || y === 0 || y === GRID_SIZE - 1;
+                if (isOuter) return;
+                const occupied = profile.base.buildings.some(
+                  (b) => b.x === x && b.y === y && b.uid !== draggingUidRef.current
+                );
+                if (occupied) return;
+                const dragUid = draggingUidRef.current;
+                setProfile((prev) => ({
+                  ...prev,
+                  base: {
+                    ...prev.base,
+                    buildings: prev.base.buildings.map((b) =>
+                      b.uid === dragUid ? { ...b, x, y } : b
+                    ),
+                  },
+                }));
+              }}
+              onCellPointerUp={(dragged) => {
+                if (mode === 'build' && draggingUidRef.current) {
+                  if (dragged) notify('Здание перемещено');
+                  draggingUidRef.current = null;
+                }
               }}
               onCellHover={setHoverCell}
             />
@@ -1317,77 +1357,132 @@ export function App() {
                 </div>
               </div>
 
-              <div>
-                <div className="flex items-center justify-between text-xs font-semibold text-white">
-                  <span>Управление отрядом ({selectedUnitUids.length})</span>
-                  <div className="flex gap-1">
-                    <button
-                      onClick={() => setMultiSelectMode((m) => !m)}
-                      className={`rounded px-2 py-0.5 text-[10px] font-bold transition ${
-                        multiSelectMode
-                          ? 'bg-cyan-500/25 text-cyan-300 border border-cyan-400/50'
-                          : 'bg-slate-800 text-slate-300 border border-slate-700'
-                      }`}
-                    >
-                      Группа
-                    </button>
-                    <button
-                      onClick={() => {
-                        engine.setManualTarget(selectedUnitUids, null);
-                        notify('Авто-выбор цели');
-                      }}
-                      disabled={selectedUnitUids.length === 0}
-                      className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-300 hover:bg-slate-700 disabled:opacity-40"
-                    >
-                      Авто
-                    </button>
-                  </div>
-                </div>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  <button
-                    onClick={() => setSelectedUnitUids(engine.units.filter((u) => u.hp > 0).map((u) => u.uid))}
-                    className="rounded-lg border border-slate-700 bg-slate-950/70 px-2 py-1 text-[11px] font-semibold text-slate-200 hover:border-cyan-400/60"
-                  >
-                    Все ({engine.units.filter((u) => u.hp > 0).length})
-                  </button>
-                  {UNITS.map((u) => {
-                    const alive = engine.units.filter((su) => su.hp > 0 && su.typeId === u.id);
-                    return (
+              {(() => {
+                const aliveUnits = engine.units.filter((u) => u.hp > 0);
+                const selectedAlive = aliveUnits.filter((u) => selectedUnitUids.includes(u.uid));
+                if (selectedAlive.length === 0) {
+                  if (aliveUnits.length === 0) return null;
+                  return (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-2 text-[11px]">
+                      <span className="text-slate-400">Нажми на юнита на поле</span>
                       <button
-                        key={u.id}
-                        disabled={alive.length === 0}
-                        onClick={() => setSelectedUnitUids(alive.map((su) => su.uid))}
-                        className="rounded-lg border border-slate-700 bg-slate-950/70 px-2 py-1 text-[11px] text-slate-300 hover:border-cyan-400/60 disabled:opacity-35"
+                        onClick={() => setSelectedUnitUids(aliveUnits.map((u) => u.uid))}
+                        className="shrink-0 rounded border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 font-semibold text-cyan-300 hover:bg-cyan-500/25"
                       >
-                        {u.name.slice(0, 4)}. ({alive.length})
+                        Все ({aliveUnits.length})
                       </button>
-                    );
-                  })}
-                </div>
-                <div className="mt-2 flex gap-1.5">
-                  {(['G1', 'G2'] as const).map((gKey) => (
-                    <div key={gKey} className="flex flex-1 overflow-hidden rounded-lg border border-slate-700 bg-slate-950/70">
+                    </div>
+                  );
+                }
+
+                const manualTargetUid = selectedAlive.find((u) => u.manualTargetUid)?.manualTargetUid;
+                const manualTargetBuilding = manualTargetUid
+                  ? engine.buildings.find((b) => b.uid === manualTargetUid && !b.destroyed)
+                  : undefined;
+                const targetLabel = manualTargetBuilding
+                  ? getBuildingDef(manualTargetBuilding.typeId)?.name ?? manualTargetBuilding.typeId
+                  : 'Авто';
+
+                return (
+                  <div className="rounded-xl border border-cyan-400/60 bg-cyan-950/25 p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold text-cyan-300">
+                          Выбран отряд ({selectedAlive.length})
+                        </div>
+                        <div className="text-[10px] text-slate-300">
+                          Цель: <span className="font-semibold text-white">{targetLabel}</span>
+                        </div>
+                      </div>
                       <button
-                        onClick={() => setSelectedUnitUids(unitGroups[gKey].filter((id) => engine.units.some((u) => u.uid === id && u.hp > 0)))}
-                        className="flex-1 px-2 py-1 text-[11px] font-bold text-cyan-300 hover:bg-slate-800"
+                        onClick={() => {
+                          setSelectedUnitUids([]);
+                          setMultiSelectMode(false);
+                        }}
+                        className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] text-slate-300 hover:text-white"
+                        title="Снять выделение"
                       >
-                        {gKey} ({unitGroups[gKey].length})
+                        ✕
+                      </button>
+                    </div>
+
+                    <div className="mt-2 rounded-lg bg-cyan-500/15 px-2 py-1 text-[10px] font-medium text-cyan-100">
+                      Нажми на здание на поле, чтобы атаковать его
+                    </div>
+
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      <button
+                        onClick={() => setMultiSelectMode((m) => !m)}
+                        className={`rounded px-2 py-0.5 text-[10px] font-bold transition ${
+                          multiSelectMode
+                            ? 'border border-cyan-400/60 bg-cyan-500/25 text-cyan-200'
+                            : 'border border-slate-700 bg-slate-900 text-slate-300'
+                        }`}
+                      >
+                        + Группа
                       </button>
                       <button
                         onClick={() => {
-                          setUnitGroups((prev) => ({ ...prev, [gKey]: selectedUnitUids }));
-                          notify(`Сохранено в ${gKey}`);
+                          engine.setManualTarget(selectedAlive.map((u) => u.uid), null);
+                          notify('Авто-выбор цели');
                         }}
-                        disabled={selectedUnitUids.length === 0}
-                        className="border-l border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-35"
-                        title={`Сохранить выделение в ${gKey}`}
+                        className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-slate-300 hover:bg-slate-800"
                       >
-                        +
+                        Авто
                       </button>
+                      <button
+                        onClick={() => setSelectedUnitUids(aliveUnits.map((u) => u.uid))}
+                        className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] text-slate-200 hover:border-cyan-400/60"
+                      >
+                        Все ({aliveUnits.length})
+                      </button>
+                      {UNITS.map((u) => {
+                        const ofType = aliveUnits.filter((su) => su.typeId === u.id);
+                        if (ofType.length === 0) return null;
+                        return (
+                          <button
+                            key={u.id}
+                            onClick={() => setSelectedUnitUids(ofType.map((su) => su.uid))}
+                            className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] text-slate-300 hover:border-cyan-400/60"
+                          >
+                            {u.name.slice(0, 4)}. ({ofType.length})
+                          </button>
+                        );
+                      })}
                     </div>
-                  ))}
-                </div>
-              </div>
+
+                    <div className="mt-2 flex gap-1.5">
+                      {(['G1', 'G2'] as const).map((gKey) => (
+                        <div key={gKey} className="flex flex-1 overflow-hidden rounded-lg border border-slate-700 bg-slate-950/70">
+                          <button
+                            onClick={() =>
+                              setSelectedUnitUids(
+                                unitGroups[gKey].filter((id) => aliveUnits.some((u) => u.uid === id))
+                              )
+                            }
+                            className="flex-1 px-2 py-1 text-[10px] font-bold text-cyan-300 hover:bg-slate-800"
+                          >
+                            {gKey} ({unitGroups[gKey].filter((id) => aliveUnits.some((u) => u.uid === id)).length})
+                          </button>
+                          <button
+                            onClick={() => {
+                              setUnitGroups((prev) => ({
+                                ...prev,
+                                [gKey]: selectedAlive.map((u) => u.uid),
+                              }));
+                              notify(`Сохранено в ${gKey}`);
+                            }}
+                            className="border-l border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:bg-slate-800 hover:text-white"
+                            title={`Сохранить выделение в ${gKey}`}
+                          >
+                            +
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div>
                 <div className="text-sm font-semibold text-white">Способности</div>

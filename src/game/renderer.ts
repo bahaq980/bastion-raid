@@ -178,12 +178,17 @@ export function renderBoard(
     const isUnpoweredTurret =
       state.unpoweredTurretUids?.has(b.uid) || (def.category === 'turret' && !isPowered);
     const isEmped = (simB.empTimer ?? 0) > 0;
+    const isSmoked =
+      def.category === 'turret' &&
+      (state.effects?.some(
+        (fx) => fx.kind === 'smoke' && Math.hypot(b.x - fx.x, b.y - fx.y) <= fx.radius
+      ) ?? false);
     const isSelected = state.selectedUid === b.uid;
     const isDependent = dependentTurretUids.has(b.uid);
 
     ctx.save();
-    if (isUnpoweredTurret || isEmped) {
-      ctx.globalAlpha = 0.45;
+    if (isUnpoweredTurret || isEmped || isSmoked) {
+      ctx.globalAlpha = 0.4;
     }
 
     const r = cellSize * 0.38;
@@ -663,7 +668,7 @@ export function renderBoard(
         ctx.stroke();
       } else if (fx.kind === 'smoke') {
         const smokeRadius = fx.radius * cellSize;
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.32)';
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.48)';
         ctx.beginPath();
         ctx.arc(cx, cy, smokeRadius, 0, Math.PI * 2);
         ctx.fill();
