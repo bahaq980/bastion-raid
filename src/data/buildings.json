@@ -1,0 +1,168 @@
+[
+  {
+    "id": "core",
+    "name": "Ядро",
+    "category": "core",
+    "description": "Главный узел базы. Всегда активно и питает соседей в радиусе 3 клеток. Потеря Ядра — минимум 2★.",
+    "hp": 1200,
+    "costAlloy": 0,
+    "costCrystal": 0,
+    "powerRadius": 3,
+    "requiresPower": false,
+    "maxCount": 1,
+    "deletable": false,
+    "color": "#f59e0b",
+    "levels": [
+      { "level": 1, "hp": 1200, "upgradeAlloy": 0, "upgradeCrystal": 0 },
+      { "level": 2, "hp": 1550, "upgradeAlloy": 250, "upgradeCrystal": 80 },
+      { "level": 3, "hp": 2000, "upgradeAlloy": 450, "upgradeCrystal": 160 }
+    ]
+  },
+  {
+    "id": "relay",
+    "name": "Энергореле",
+    "category": "power",
+    "description": "Передаёт энергию от Ядра или другого реле в радиусе 3 клеток.",
+    "hp": 300,
+    "costAlloy": 40,
+    "costCrystal": 10,
+    "powerRadius": 3,
+    "requiresPower": true,
+    "maxCount": 10,
+    "deletable": true,
+    "color": "#f59e0b",
+    "levels": [
+      { "level": 1, "hp": 300, "upgradeAlloy": 60, "upgradeCrystal": 20 },
+      { "level": 2, "hp": 400, "upgradeAlloy": 110, "upgradeCrystal": 40 },
+      { "level": 3, "hp": 520, "upgradeAlloy": 180, "upgradeCrystal": 70 }
+    ]
+  },
+  {
+    "id": "wall",
+    "name": "Стена",
+    "category": "defense",
+    "description": "Блокирует наземные юниты. Дроны перелетают сверху.",
+    "hp": 500,
+    "costAlloy": 15,
+    "costCrystal": 0,
+    "requiresPower": false,
+    "blocksMovement": true,
+    "maxCount": 40,
+    "deletable": true,
+    "color": "#475569",
+    "levels": [
+      { "level": 1, "hp": 500, "upgradeAlloy": 25, "upgradeCrystal": 0 },
+      { "level": 2, "hp": 700, "upgradeAlloy": 50, "upgradeCrystal": 10 },
+      { "level": 3, "hp": 950, "upgradeAlloy": 90, "upgradeCrystal": 25 }
+    ]
+  },
+  {
+    "id": "turret",
+    "name": "Пулемёт",
+    "category": "turret",
+    "description": "Скорострельная турель по ближайшей цели. Требует питание.",
+    "hp": 420,
+    "costAlloy": 80,
+    "costCrystal": 15,
+    "requiresPower": true,
+    "attackRange": 3.5,
+    "damage": 22,
+    "fireInterval": 1.0,
+    "targeting": "nearest",
+    "maxCount": 12,
+    "deletable": true,
+    "color": "#10b981",
+    "levels": [
+      { "level": 1, "hp": 420, "damage": 22, "upgradeAlloy": 100, "upgradeCrystal": 30 },
+      { "level": 2, "hp": 540, "damage": 24, "upgradeAlloy": 180, "upgradeCrystal": 60 },
+      { "level": 3, "hp": 680, "damage": 38, "upgradeAlloy": 280, "upgradeCrystal": 100 }
+    ]
+  },
+  {
+    "id": "mortar",
+    "name": "Мортира",
+    "category": "turret",
+    "description": "Дальнобойный AoE-удар (радиус 2.0–5.5, мёртвая зона вблизи). Требует питание.",
+    "hp": 380,
+    "costAlloy": 120,
+    "costCrystal": 35,
+    "requiresPower": true,
+    "minRange": 2.0,
+    "attackRange": 5.5,
+    "damage": 35,
+    "fireInterval": 2.5,
+    "splashRadius": 1.2,
+    "targeting": "nearest",
+    "maxCount": 6,
+    "deletable": true,
+    "color": "#f97316",
+    "levels": [
+      { "level": 1, "hp": 380, "damage": 35, "upgradeAlloy": 150, "upgradeCrystal": 50 },
+      { "level": 2, "hp": 490, "damage": 40, "upgradeAlloy": 240, "upgradeCrystal": 90 },
+      { "level": 3, "hp": 620, "damage": 60, "upgradeAlloy": 360, "upgradeCrystal": 140 }
+    ]
+  },
+  {
+    "id": "laser",
+    "name": "Лазер",
+    "category": "turret",
+    "description": "Мощный луч с приоритетом по максимальному HP. Требует питание.",
+    "hp": 350,
+    "costAlloy": 140,
+    "costCrystal": 50,
+    "requiresPower": true,
+    "attackRange": 4.5,
+    "damage": 55,
+    "fireInterval": 1.5,
+    "targeting": "highest_hp",
+    "maxCount": 6,
+    "deletable": true,
+    "color": "#ec4899",
+    "levels": [
+      { "level": 1, "hp": 350, "damage": 55, "upgradeAlloy": 170, "upgradeCrystal": 65 },
+      { "level": 2, "hp": 460, "damage": 54, "upgradeAlloy": 270, "upgradeCrystal": 110 },
+      { "level": 3, "hp": 590, "damage": 92, "upgradeAlloy": 400, "upgradeCrystal": 170 }
+    ]
+  },
+  {
+    "id": "mine",
+    "name": "ЭМ-мина",
+    "category": "trap",
+    "description": "Скрыта до срабатывания (радиус 1.2). Оглушает юнитов на 2.5с.",
+    "hp": 120,
+    "costAlloy": 50,
+    "costCrystal": 25,
+    "requiresPower": false,
+    "triggerRadius": 1.2,
+    "stunDuration": 2.5,
+    "hiddenUntilTriggered": true,
+    "maxCount": 6,
+    "deletable": true,
+    "color": "#a855f7",
+    "levels": [
+      { "level": 1, "hp": 120, "upgradeAlloy": 70, "upgradeCrystal": 35 },
+      { "level": 2, "hp": 160, "upgradeAlloy": 120, "upgradeCrystal": 60 },
+      { "level": 3, "hp": 210, "upgradeAlloy": 190, "upgradeCrystal": 90 }
+    ]
+  },
+  {
+    "id": "storage",
+    "name": "Склад",
+    "category": "economy",
+    "description": "Хранит ресурсы и даёт бонусный лут при разрушении.",
+    "hp": 450,
+    "costAlloy": 60,
+    "costCrystal": 15,
+    "requiresPower": false,
+    "lootBonusAlloy": 80,
+    "lootBonusCrystal": 30,
+    "maxCount": 4,
+    "deletable": true,
+    "color": "#38bdf8",
+    "levels": [
+      { "level": 1, "hp": 450, "upgradeAlloy": 90, "upgradeCrystal": 30 },
+      { "level": 2, "hp": 600, "upgradeAlloy": 150, "upgradeCrystal": 55 },
+      { "level": 3, "hp": 780, "upgradeAlloy": 230, "upgradeCrystal": 90 }
+    ]
+  }
+]

@@ -1,0 +1,1121 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Crosshair,
+  Save,
+  Swords,
+  Trophy,
+  Volume2,
+  VolumeX,
+  Zap,
+  ArrowUpCircle,
+  Move,
+  Trash2,
+  Flag,
+  FastForward,
+  HelpCircle,
+  Home,
+  Share2,
+} from 'lucide-react';
+import { EntityIcon } from './components/EntityIcon';
+import { GameCanvas } from './components/GameCanvas';
+import { LegendModal } from './components/LegendModal';
+import { MainMenu } from './components/MainMenu';
+import { ResultModal } from './components/ResultModal';
+import { TutorialOverlay } from './components/TutorialOverlay';
+import { BattleEngine } from './game/engine';
+import { computePowerGrid } from './game/powerGrid';
+import {
+  ABILITIES,
+  BOTS,
+  BUILDINGS,
+  FEATURE_FLAGS,
+  UNITS,
+  getAbilityDef,
+  getBuildingDef,
+  getBuildingStatsAtLevel,
+} from './game/registry';
+import type { RenderState } from './game/renderer';
+import { sound } from './game/sound';
+import { createDefaultProfile, storage } from './game/storage';
+import { buildShareUrl, decodeBaseCode, encodeBaseCode } from './game/shareCode';
+import { TUTORIAL_BOT } from './game/tutorialLevel';
+import {
+  GRID_SIZE,
+  type BattleResult,
+  type BotBase,
+  type PlacedBuilding,
+  type PlayerProfile,
+} from './game/types';
+
+type ScreenMode = 'menu' | 'build' | 'scout' | 'raid';
+const TUTORIAL_DONE_KEY = 'bastion_raid_tutorial_done';
+
+const BUILDING_ROLES: Record<string, string> = {
+  core: 'Главный узел',
+  relay: 'Передаёт ток',
+  wall: 'Блокирует путь',
+  turret: 'Против пехоты',
+  mortar: 'AoE-обстрел',
+  laser: 'По макс. HP',
+  mine: 'Скрытый стан',
+  storage: 'Бонусный лут',
+};
+
+const UNIT_ROLES: Record<string, string> = {
+  trooper: 'Быстрый боец',
+  sapper: '×3 по стенам',
+  tank: 'Живой щит',
+  drone: 'Летит к реле',
+};
+
+export function App() {
+  const [profile, setProfile] = useState<PlayerProfile>(() => createDefaultProfile());
+  const [opponents, setOpponents] = useState<BotBase[]>(BOTS);
+  const [mode, setMode] = useState<ScreenMode>('menu');
+  const [soundOn, setSoundOn] = useState(FEATURE_FLAGS.enableSound);
+  const [showLegend, setShowLegend] = useState(false);
+  const [showTutorial, setShowTutorial] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [shareCode, setShareCode] = useState<string | null>(null);
+  const [scoutCodeInput, setScoutCodeInput] = useState('');
+  const [scoutCodeError, setScoutCodeError] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  // Build mode state
+  const [buildToolType, setBuildToolType] = useState<string | null>('turret');
+  const [selectedUid, setSelectedUid] = useState<string | null>(null);
+  const [movingUid, setMovingUid] = useState<string | null>(null);
+  const [hoverCell, setHoverCell] = useState<{ x: number; y: number } | null>(null);
+
+  // Scout & Raid state
+  const [selectedBot, setSelectedBot] = useState<BotBase>(BOTS[0]);
+  const [scoutTimer, setScoutTimer] = useState(FEATURE_FLAGS.scoutDurationSec);
+  const [selectedUnitId, setSelectedUnitId] = useState<string>(UNITS[0].id);
+  const [selectedAbilityId, setSelectedAbilityId] = useState<string | null>(null);
+  const [speedMultiplier, setSpeedMultiplier] = useState<1 | 2>(1);
+  const [isPracticeRaid, setIsPracticeRaid] = useState(false);
+  const [raidTick, setRaidTick] = useState(0);
+  const [battleResult, setBattleResult] = useState<BattleResult | null>(null);
+
+  const engineRef = useRef<BattleEngine | null>(null);
+  const shakeRef = useRef(0);
+
+  useEffect(() => {
+    void storage.loadProfile().then(setProfile);
+    void storage.listOpponents().then(setOpponents);
+    const params = new URLSearchParams(window.location.search);
+    const baseParam = params.get('base');
+    if (baseParam) {
+      const res = decodeBaseCode(baseParam);
+      if (res.ok) {
+        setSelectedBot(res.bot);
+        setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
+        setMode('scout');
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    sound.enabled = soundOn;
+  }, [soundOn]);
+
+  const notify = useCallback((msg: string) => {
+    setStatusMsg(msg);
+    setTimeout(() => setStatusMsg((prev) => (prev === msg ? null : prev)), 2600);
+  }, []);
+
+  const powerGrid = useMemo(() => computePowerGrid(profile.base.buildings), [profile.base.buildings]);
+
+  // Scout countdown
+  useEffect(() => {
+    if (mode !== 'scout') return;
+    const id = setInterval(() => {
+      setScoutTimer((prev) => {
+        if (prev <= 1) {
+          clearInterval(id);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [mode]);
+
+  const startRaid = useCallback(
+    (bot: BotBase, practice = false) => {
+      setIsPracticeRaid(practice);
+      setSelectedBot(bot);
+      setBattleResult(null);
+      setSelectedAbilityId(null);
+      setSpeedMultiplier(1);
+      engineRef.current = new BattleEngine(bot, {
+        rewardAlloy: bot.rewardAlloy,
+        rewardCrystal: bot.rewardCrystal,
+        targetTrophies: bot.trophies,
+        callbacks: {
+          onEvent: (kind) => sound.play(kind),
+          onScreenShake: (intensity) => {
+            shakeRef.current = Math.max(shakeRef.current, intensity);
+          },
+        },
+      });
+      setMode('raid');
+    },
+    []
+  );
+
+  // Auto-start raid when scout timer hits 0
+  useEffect(() => {
+    if (mode === 'scout' && scoutTimer === 0) {
+      startRaid(selectedBot);
+    }
+  }, [mode, scoutTimer, selectedBot, startRaid]);
+
+  // Fixed-timestep simulation loop in raid mode (throttled HUD sync ~8 Hz + visibilitychange guard)
+  useEffect(() => {
+    if (mode !== 'raid') return;
+    let last = performance.now();
+    let lastHudSync = last;
+    let rafId = 0;
+
+    const onVisibilityChange = () => {
+      if (!document.hidden) {
+        last = performance.now();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    const tick = (now: number) => {
+      const rawDt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const engine = engineRef.current;
+      if (engine && !engine.finished) {
+        for (let i = 0; i < speedMultiplier; i++) {
+          engine.step(rawDt);
+        }
+        shakeRef.current = Math.max(0, shakeRef.current - rawDt * 18);
+
+        if (now - lastHudSync >= 125 || engine.finished) {
+          lastHudSync = now;
+          setRaidTick((t) => (t + 1) % 100000);
+        }
+
+        if (engine.finished) {
+          const rawRes = engine.getResult();
+          const res: BattleResult = isPracticeRaid
+            ? { ...rawRes, trophyDelta: 0 }
+            : rawRes;
+          setBattleResult(res);
+          setProfile((prev) => {
+            const updated: PlayerProfile = {
+              ...prev,
+              alloy: prev.alloy + res.lootAlloy,
+              crystal: prev.crystal + res.lootCrystal,
+              trophies: isPracticeRaid ? prev.trophies : Math.max(0, prev.trophies + res.trophyDelta),
+            };
+            void storage.saveProfile(updated);
+            return updated;
+          });
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [mode, speedMultiplier]);
+
+  const handleBuildCellClick = (x: number, y: number) => {
+    const isOuter = x === 0 || x === GRID_SIZE - 1 || y === 0 || y === GRID_SIZE - 1;
+    if (isOuter) {
+      notify('Внешнее кольцо — зона высадки атакующих');
+      return;
+    }
+
+    const existing = profile.base.buildings.find((b) => b.x === x && b.y === y);
+
+    if (movingUid) {
+      if (existing) {
+        notify('Клетка занята');
+        return;
+      }
+      setProfile((prev) => ({
+        ...prev,
+        base: {
+          ...prev.base,
+          buildings: prev.base.buildings.map((b) => (b.uid === movingUid ? { ...b, x, y } : b)),
+        },
+      }));
+      setMovingUid(null);
+      return;
+    }
+
+    if (existing) {
+      setSelectedUid(existing.uid);
+      setBuildToolType(null);
+      return;
+    }
+
+    if (!buildToolType) {
+      setSelectedUid(null);
+      return;
+    }
+
+    const def = getBuildingDef(buildToolType);
+    if (!def) return;
+
+    const count = profile.base.buildings.filter((b) => b.typeId === buildToolType).length;
+    if (count >= def.maxCount) {
+      notify(`Лимит ${def.name}: ${def.maxCount}`);
+      return;
+    }
+
+    if (profile.alloy < def.costAlloy || profile.crystal < def.costCrystal) {
+      notify('Недостаточно ресурсов');
+      return;
+    }
+
+    const newBuilding: PlacedBuilding = {
+      uid: `b_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      typeId: buildToolType,
+      x,
+      y,
+      level: 1,
+    };
+
+    setProfile((prev) => ({
+      ...prev,
+      alloy: prev.alloy - def.costAlloy,
+      crystal: prev.crystal - def.costCrystal,
+      base: {
+        ...prev.base,
+        buildings: [...prev.base.buildings, newBuilding],
+      },
+    }));
+    setSelectedUid(newBuilding.uid);
+  };
+
+  const handleRaidCellClick = (x: number, y: number) => {
+    const engine = engineRef.current;
+    if (!engine || engine.finished) return;
+
+    if (selectedAbilityId) {
+      if (engine.useAbility(selectedAbilityId, x, y)) {
+        setSelectedAbilityId(null);
+      } else {
+        notify('Заряды способности исчерпаны');
+      }
+      return;
+    }
+
+    if (!engine.deployUnit(selectedUnitId, x, y)) {
+      if (!engine.isDropZone(x, y)) {
+        notify('Высаживайте юнитов на красное внешнее кольцо');
+      } else {
+        notify('Недостаточно слотов высадки');
+      }
+    }
+  };
+
+  const handleClearBase = () => {
+    let refundAlloy = 0;
+    for (const b of profile.base.buildings) {
+      if (b.typeId === 'core') continue;
+      const def = getBuildingDef(b.typeId);
+      if (def?.deletable) {
+        refundAlloy += Math.round(def.costAlloy * 0.5);
+      }
+    }
+    setProfile((prev) => ({
+      ...prev,
+      alloy: prev.alloy + refundAlloy,
+      base: {
+        ...prev.base,
+        buildings: prev.base.buildings.filter((b) => b.typeId === 'core'),
+      },
+    }));
+    setSelectedUid(null);
+    setMovingUid(null);
+    setConfirmClear(false);
+    notify(`База очищена (+${refundAlloy} Сплава)`);
+  };
+  const selectedBuilding = profile.base.buildings.find((b) => b.uid === selectedUid) ?? null;
+  const selectedBuildingDef = selectedBuilding ? getBuildingDef(selectedBuilding.typeId) : null;
+
+  const handleUpgradeSelected = () => {
+    if (!selectedBuilding || !selectedBuildingDef) return;
+    const nextLvl = selectedBuildingDef.levels.find((l) => l.level === selectedBuilding.level + 1);
+    if (!nextLvl) {
+      notify('Максимальный уровень');
+      return;
+    }
+    if (profile.alloy < nextLvl.upgradeAlloy || profile.crystal < nextLvl.upgradeCrystal) {
+      notify('Недостаточно ресурсов для улучшения');
+      return;
+    }
+    setProfile((prev) => ({
+      ...prev,
+      alloy: prev.alloy - nextLvl.upgradeAlloy,
+      crystal: prev.crystal - nextLvl.upgradeCrystal,
+      base: {
+        ...prev.base,
+        buildings: prev.base.buildings.map((b) =>
+          b.uid === selectedBuilding.uid ? { ...b, level: b.level + 1 } : b
+        ),
+      },
+    }));
+  };
+
+  const handleDeleteSelected = () => {
+    if (!selectedBuilding || !selectedBuildingDef || !selectedBuildingDef.deletable) return;
+    setProfile((prev) => ({
+      ...prev,
+      alloy: prev.alloy + Math.round(selectedBuildingDef.costAlloy * 0.5),
+      base: {
+        ...prev.base,
+        buildings: prev.base.buildings.filter((b) => b.uid !== selectedBuilding.uid),
+      },
+    }));
+    setSelectedUid(null);
+  };
+
+  const getRenderState = useCallback(
+    (timeSec: number): RenderState => {
+      if (mode === 'build') {
+        return {
+          mode: 'build',
+          buildings: profile.base.buildings,
+          powerEdges: powerGrid.edges,
+          poweredUids: powerGrid.poweredUids,
+          unpoweredTurretUids: powerGrid.unpoweredTurretUids,
+          hoverCell,
+          selectedUid,
+          timeSec,
+        };
+      }
+      if (mode === 'scout') {
+        const botGrid = computePowerGrid(selectedBot.buildings);
+        return {
+          mode: 'scout',
+          buildings: selectedBot.buildings,
+          powerEdges: botGrid.edges,
+          poweredUids: botGrid.poweredUids,
+          unpoweredTurretUids: botGrid.unpoweredTurretUids,
+          hoverCell,
+          showDropZone: true,
+          timeSec,
+        };
+      }
+      const engine = engineRef.current;
+      const abilityDef = selectedAbilityId ? getAbilityDef(selectedAbilityId) : undefined;
+      return {
+        mode: 'raid',
+        buildings: engine?.buildings ?? [],
+        powerEdges: engine?.powerEdges ?? [],
+        poweredUids: new Set(engine?.buildings.filter((b) => b.powered).map((b) => b.uid) ?? []),
+        units: engine?.units ?? [],
+        projectiles: engine?.projectiles ?? [],
+        effects: engine?.effects ?? [],
+        hoverCell,
+        showDropZone: !selectedAbilityId,
+        abilityPreview: abilityDef ? { radius: abilityDef.radius, color: abilityDef.color } : null,
+        timeSec,
+        shakeIntensity: shakeRef.current,
+      };
+    },
+    [mode, profile.base.buildings, powerGrid, hoverCell, selectedUid, selectedBot, selectedAbilityId]
+  );
+
+  const engine = engineRef.current;
+  const raidTimeLeft = engine ? Math.max(0, Math.ceil(engine.duration - engine.elapsed)) : 90;
+  void raidTick;
+
+  const handlePlayFromMenu = useCallback(() => {
+    setMode('build');
+    try {
+      if (localStorage.getItem(TUTORIAL_DONE_KEY) !== '1') {
+        setShowTutorial(true);
+      }
+    } catch {
+      setShowTutorial(true);
+    }
+  }, []);
+
+  const handleCompleteTutorial = useCallback(() => {
+    try {
+      localStorage.setItem(TUTORIAL_DONE_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+    setShowTutorial(false);
+  }, []);
+
+  const clearBaseQueryParam = useCallback(() => {
+    if (window.location.search.includes('base=')) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, []);
+
+  const handleChallengeCode = useCallback((input: string): string | null => {
+    const res = decodeBaseCode(input);
+    if (!res.ok) return res.error;
+    setIsPracticeRaid(false);
+    setSelectedBot(res.bot);
+    setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
+    setMode('scout');
+    return null;
+  }, []);
+
+  const startPracticeRaid = useCallback(() => {
+    try {
+      localStorage.setItem(TUTORIAL_DONE_KEY, '1');
+    } catch {
+      // ignore
+    }
+    setShowTutorial(false);
+    startRaid(TUTORIAL_BOT, true);
+  }, [startRaid]);
+
+  if (mode === 'menu') {
+    return (
+      <>
+        <MainMenu
+          profile={profile}
+          onPlay={handlePlayFromMenu}
+          onRaid={() => {
+            setIsPracticeRaid(false);
+            setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
+            setMode('scout');
+          }}
+          onPractice={startPracticeRaid}
+          onTutorial={() => setShowTutorial(true)}
+          onLegend={() => setShowLegend(true)}
+          onChallengeCode={handleChallengeCode}
+        />
+        {showLegend && <LegendModal onClose={() => setShowLegend(false)} />}
+        {showTutorial && (
+          <TutorialOverlay
+            onComplete={handleCompleteTutorial}
+            onSkip={handleCompleteTutorial}
+            onStartPractice={startPracticeRaid}
+          />
+        )}
+      </>
+    );
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col bg-[#0b0f17] bg-[radial-gradient(ellipse_at_top,_rgba(30,41,59,0.35),_transparent_70%)] text-slate-100">
+      {/* Top HUD */}
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 bg-slate-950/85 px-4 py-2.5 backdrop-blur-md">
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-500/20 text-amber-400">
+            <Zap className="h-5 w-5" />
+          </div>
+          <div>
+            <h1 className="text-base font-bold tracking-wide text-white">BASTION RAID</h1>
+            <p className="text-xs text-slate-400">
+              {mode === 'build' ? 'Редактор базы' : mode === 'scout' ? 'Разведка цели' : `Бой: ${selectedBot.name}`}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="rounded-full border border-slate-700/60 bg-slate-900/75 px-3 py-1 tabular-nums backdrop-blur-md">
+            <span className="text-slate-400">Сплав: </span>
+            <span className="font-bold text-amber-400">{profile.alloy}</span>
+          </div>
+          <div className="rounded-full border border-slate-700/60 bg-slate-900/75 px-3 py-1 tabular-nums backdrop-blur-md">
+            <span className="text-slate-400">Кристаллы: </span>
+            <span className="font-bold text-sky-400">{profile.crystal}</span>
+          </div>
+          <div className="flex items-center gap-1.5 rounded-full border border-slate-700/60 bg-slate-900/75 px-3 py-1 tabular-nums backdrop-blur-md">
+            <Trophy className="h-3.5 w-3.5 text-emerald-400" />
+            <span className="font-bold text-emerald-400">{profile.trophies}</span>
+          </div>
+          {mode === 'build' && (
+            <div className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5">
+              <span className="text-slate-400">Защита: </span>
+              <span
+                className={`font-bold ${
+                  powerGrid.poweredTurrets === powerGrid.totalTurrets ? 'text-emerald-400' : 'text-rose-400'
+                }`}
+              >
+                {powerGrid.poweredTurrets}/{powerGrid.totalTurrets} турелей запитано
+              </span>
+            </div>
+          )}
+          <button
+            onClick={() => setSoundOn((s) => !s)}
+            className="rounded-lg border border-slate-700/70 bg-slate-900/80 p-2 text-slate-300 hover:bg-slate-800"
+            title="Звук"
+          >
+            {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+          </button>
+          <button
+            onClick={() => setShowLegend(true)}
+            className="rounded-lg border border-slate-700/70 bg-slate-900/80 p-2 text-slate-300 hover:bg-slate-800"
+            title="Справочник"
+          >
+            <HelpCircle className="h-4 w-4" />
+          </button>
+          <button
+            onClick={() => {
+              clearBaseQueryParam();
+              setMode('menu');
+            }}
+            className="flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/80 px-2.5 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800"
+            title="В главное меню"
+          >
+            <Home className="h-3.5 w-3.5" />
+            Меню
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {mode === 'build' && (
+            <>
+              <button
+                onClick={() => {
+                  void storage.saveProfile(profile);
+                  notify('База сохранена');
+                }}
+                className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm font-medium hover:bg-slate-700"
+              >
+                <Save className="h-4 w-4" />
+                Сохранить базу
+              </button>
+              <button
+                onClick={() => {
+                  setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
+                  setMode('scout');
+                }}
+                className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-rose-600 to-amber-600 px-5 py-2 text-sm font-bold text-white shadow-lg shadow-rose-950/50 hover:from-rose-500 hover:to-amber-500"
+              >
+                <Swords className="h-4 w-4" />
+                В атаку!
+              </button>
+            </>
+          )}
+          {mode === 'scout' && (
+            <>
+              <button
+                onClick={() => setMode('build')}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm hover:bg-slate-700"
+              >
+                Назад
+              </button>
+              <button
+                onClick={() => startRaid(selectedBot)}
+                className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-amber-400"
+              >
+                <Crosshair className="h-4 w-4" />
+                В бой сразу ({scoutTimer}с)
+              </button>
+            </>
+          )}
+          {mode === 'raid' && (
+            <>
+              <div className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-sm font-bold text-amber-400">
+                {raidTimeLeft}с
+              </div>
+              {FEATURE_FLAGS.enable2xSpeed && (
+                <button
+                  onClick={() => setSpeedMultiplier((s) => (s === 1 ? 2 : 1))}
+                  className={`flex items-center gap-1 rounded-lg border px-3 py-2 text-sm font-semibold ${
+                    speedMultiplier === 2
+                      ? 'border-amber-500 bg-amber-500/20 text-amber-300'
+                      : 'border-slate-700 bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  <FastForward className="h-4 w-4" />
+                  {speedMultiplier}x
+                </button>
+              )}
+              <button
+                onClick={() => engineRef.current?.surrender()}
+                className="flex items-center gap-1.5 rounded-lg border border-rose-800 bg-rose-950/60 px-3 py-2 text-sm font-medium text-rose-300 hover:bg-rose-900/60"
+              >
+                <Flag className="h-4 w-4" />
+                Сдаться
+              </button>
+            </>
+          )}
+        </div>
+      </header>
+
+      {statusMsg && (
+        <div className="fixed left-1/2 top-16 z-40 -translate-x-1/2 rounded-full border border-amber-500/40 bg-slate-900/95 px-4 py-1.5 text-sm text-amber-300 shadow-lg">
+          {statusMsg}
+        </div>
+      )}
+
+      {/* Step Hint Banner */}
+      <div className="border-b border-slate-800/60 bg-slate-900/40 px-4 py-1.5 text-center text-xs text-slate-300">
+        {mode === 'build' && 'Соедини турели с Ядром через Реле. Нажми «В атаку!», когда база готова.'}
+        {mode === 'scout' && 'Красная рамка — зона высадки. Найди слабое Реле, чтобы отключить турели.'}
+        {mode === 'raid' && !isPracticeRaid && 'Выбери юнита внизу и кликай по красной зоне. Не забудь EMP и Дым.'}
+        {mode === 'raid' && isPracticeRaid && (() => {
+          const relayDown = engine?.buildings.some((b) => b.typeId === 'relay' && b.destroyed);
+          if (relayDown) return 'Тренировка: Реле уничтожено — турели справа отключились! Добей Ядро.';
+          if ((engine?.unitsDeployed ?? 0) === 0) {
+            return 'Тренировка: Высади Дрона или Подрывника на красной рамке рядом с вынесенным Реле.';
+          }
+          return 'Тренировка: Попробуй EMP на турелях или Дым для защиты юнитов.';
+        })()}
+      </div>
+
+      {/* Main Content */}
+      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 p-3 sm:p-4 lg:flex-row lg:items-start">
+        <div className="flex flex-1 items-center justify-center">
+          <div className="relative aspect-square w-full max-w-[min(580px,calc(100vh-140px))]">
+            <GameCanvas
+              getRenderState={getRenderState}
+              onCellClick={(x, y) => {
+                if (mode === 'build') handleBuildCellClick(x, y);
+                else if (mode === 'raid') handleRaidCellClick(x, y);
+              }}
+              onCellHover={setHoverCell}
+            />
+            {hoverCell && (() => {
+              const list =
+                mode === 'build'
+                  ? profile.base.buildings
+                  : mode === 'scout'
+                  ? selectedBot.buildings
+                  : engine?.buildings.filter((b) => !b.destroyed) ?? [];
+              const hb = list.find((b) => b.x === hoverCell.x && b.y === hoverCell.y);
+              if (!hb) return null;
+              const def = getBuildingDef(hb.typeId);
+              if (!def) return null;
+              if ((mode === 'scout' || mode === 'raid') && def.hiddenUntilTriggered) return null;
+              const stats = getBuildingStatsAtLevel(hb.typeId, hb.level);
+              const isPowered =
+                mode === 'build'
+                  ? powerGrid.poweredUids.has(hb.uid)
+                  : mode === 'scout'
+                  ? computePowerGrid(selectedBot.buildings).poweredUids.has(hb.uid)
+                  : (hb as { powered?: boolean }).powered ?? false;
+              return (
+                <div className="pointer-events-none absolute left-3 top-3 z-20 max-w-[230px] rounded-xl border border-slate-700/80 bg-slate-950/90 p-2.5 text-xs shadow-xl backdrop-blur-md">
+                  <div className="flex items-center gap-2 font-bold text-white">
+                    <EntityIcon id={def.id} size={18} />
+                    <span>{def.name} (Ур.{hb.level})</span>
+                  </div>
+                  <div className="mt-1 text-[11px] text-slate-400">{BUILDING_ROLES[def.id] ?? def.description}</div>
+                  <div className="mt-1.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[11px] text-slate-300">
+                    <span>HP: {stats.hp}</span>
+                    {stats.damage > 0 && <span>Урон: {stats.damage}</span>}
+                    {def.attackRange && <span>Радиус: {def.attackRange}</span>}
+                    {def.requiresPower && (
+                      <span className={isPowered ? 'text-emerald-400' : 'text-rose-400'}>
+                        {isPowered ? 'Запитано' : 'Нет питания!'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+
+        {/* Side Panel */}
+        <aside className="flex w-full flex-col gap-3 lg:w-84 xl:w-88">
+          {mode === 'build' && (
+            <div className="flex max-h-[calc(100vh-140px)] flex-col rounded-xl border border-slate-700/60 bg-slate-900/75 p-3.5 backdrop-blur-md">
+              <div className="mb-2.5 flex items-center justify-between border-b border-slate-800/80 pb-2">
+                <h3 className="text-sm font-bold text-white">Постройки</h3>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                    powerGrid.poweredTurrets === powerGrid.totalTurrets
+                      ? 'bg-emerald-500/15 text-emerald-400'
+                      : 'bg-rose-500/15 text-rose-400'
+                  }`}
+                >
+                  {powerGrid.poweredTurrets}/{powerGrid.totalTurrets} запитано
+                </span>
+              </div>
+
+              <div className="flex-1 space-y-1.5 overflow-y-auto pr-1">
+                {BUILDINGS.filter((b) => b.id !== 'core').map((b) => {
+                  const canAfford = profile.alloy >= b.costAlloy && profile.crystal >= b.costCrystal;
+                  return (
+                    <button
+                      key={b.id}
+                      onClick={() => {
+                        setBuildToolType(b.id);
+                        setSelectedUid(null);
+                        setMovingUid(null);
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left transition ${
+                        buildToolType === b.id
+                          ? 'border-amber-500 bg-amber-500/15'
+                          : 'border-slate-700/60 bg-slate-950/50 hover:border-slate-600'
+                      } ${!canAfford ? 'opacity-60' : ''}`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <EntityIcon id={b.id} size={22} />
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-bold text-white">{b.name}</div>
+                          <div className="truncate text-[10px] text-slate-400">{BUILDING_ROLES[b.id] ?? ''}</div>
+                        </div>
+                      </div>
+                      <div
+                        className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${
+                          canAfford
+                            ? 'border-slate-700 bg-slate-950/90'
+                            : 'border-rose-500/40 bg-rose-950/60 text-rose-400'
+                        }`}
+                      >
+                        <span className={canAfford ? 'text-amber-400' : 'text-rose-400'}>
+                          {b.costAlloy}
+                        </span>
+                        {b.costCrystal > 0 && (
+                          <span className={canAfford ? 'text-sky-400' : 'text-rose-400'}>
+                            {' / '}
+                            {b.costCrystal}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-3 space-y-2 border-t border-slate-800/80 pt-3">
+                {confirmClear ? (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/40 bg-rose-950/40 p-2">
+                    <span className="text-[11px] font-medium text-rose-200">Удалить всё кроме Ядра?</span>
+                    <div className="flex gap-1.5">
+                      <button
+                        onClick={handleClearBase}
+                        className="rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-rose-500"
+                      >
+                        Да, очистить
+                      </button>
+                      <button
+                        onClick={() => setConfirmClear(false)}
+                        className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-700"
+                      >
+                        Отмена
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => {
+                        void storage.saveProfile(profile);
+                        notify('База сохранена');
+                      }}
+                      className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold hover:bg-slate-700"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      Сохранить
+                    </button>
+                    <button
+                      onClick={() => setConfirmClear(true)}
+                      className="flex items-center justify-center gap-1 rounded-xl border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-950/60"
+                    >
+                      Очистить
+                    </button>
+                    <button
+                      onClick={() => {
+                        const code = encodeBaseCode(profile.base.name, profile.base.buildings);
+                        const url = buildShareUrl(profile.base.name, profile.base.buildings);
+                        setShareCode(code);
+                        void navigator.clipboard?.writeText(url);
+                        notify('Ссылка скопирована');
+                      }}
+                      className="flex items-center justify-center gap-1 rounded-xl border border-sky-500/40 bg-sky-950/30 px-2.5 py-2 text-xs font-semibold text-sky-300 hover:bg-sky-950/60"
+                      title="Поделиться базой"
+                    >
+                      <Share2 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      onClick={() => {
+                        setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
+                        setMode('scout');
+                      }}
+                      className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 px-3 py-2 text-xs font-bold text-white shadow-lg shadow-rose-950/40 hover:from-rose-500 hover:to-amber-500"
+                    >
+                      <Swords className="h-4 w-4" />
+                      В атаку!
+                    </button>
+                  </div>
+                )}
+                {shareCode && (
+                  <div className="rounded-xl border border-sky-500/30 bg-slate-950/80 p-2 text-[11px]">
+                    <div className="mb-1 truncate font-mono text-sky-300">{shareCode}</div>
+                    <div className="flex gap-1.5">
+                      <button
+                        onClick={() => {
+                          const url = buildShareUrl(profile.base.name, profile.base.buildings);
+                          void navigator.clipboard?.writeText(url);
+                          notify('Ссылка скопирована');
+                        }}
+                        className="flex-1 rounded-lg bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700"
+                      >
+                        Копировать ссылку
+                      </button>
+                      <button
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(shareCode);
+                          notify('Код скопирован');
+                        }}
+                        className="flex-1 rounded-lg bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700"
+                      >
+                        Копировать код
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {mode === 'build' && selectedBuilding && selectedBuildingDef && (
+            <div className="rounded-xl border border-slate-700/60 bg-slate-900/75 p-3.5 backdrop-blur-md">
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-white">
+                  {selectedBuildingDef.name} (Ур. {selectedBuilding.level})
+                </h3>
+                <span
+                  className="h-3 w-3 rounded-full"
+                  style={{ backgroundColor: selectedBuildingDef.color }}
+                />
+              </div>
+              <p className="mt-1 text-xs text-slate-400">{selectedBuildingDef.description}</p>
+              <div className="mt-3 space-y-1 text-xs text-slate-300">
+                <div>HP: {getBuildingStatsAtLevel(selectedBuilding.typeId, selectedBuilding.level).hp}</div>
+                {selectedBuildingDef.attackRange && (
+                  <div>Радиус: {selectedBuildingDef.attackRange} кл.</div>
+                )}
+              </div>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {FEATURE_FLAGS.enableUpgrades && (() => {
+                  const nextLvl = selectedBuildingDef.levels.find(
+                    (l) => l.level === selectedBuilding.level + 1
+                  );
+                  const canAffordUpgrade =
+                    !!nextLvl &&
+                    profile.alloy >= nextLvl.upgradeAlloy &&
+                    profile.crystal >= nextLvl.upgradeCrystal;
+                  return (
+                    <button
+                      onClick={handleUpgradeSelected}
+                      disabled={!nextLvl}
+                      className={`flex flex-1 items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                        !nextLvl
+                          ? 'bg-slate-800 text-slate-500'
+                          : canAffordUpgrade
+                          ? 'bg-sky-600 text-white hover:bg-sky-500'
+                          : 'border border-rose-500/40 bg-slate-800/80 text-rose-300 opacity-80'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1">
+                        <ArrowUpCircle className="h-3.5 w-3.5" />
+                        {nextLvl ? 'Улучшить' : 'Макс. ур.'}
+                      </span>
+                      {nextLvl && (
+                        <span
+                          className={`rounded bg-slate-950/60 px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${
+                            canAffordUpgrade ? 'text-amber-300' : 'text-rose-400'
+                          }`}
+                        >
+                          {nextLvl.upgradeAlloy} Спл
+                          {nextLvl.upgradeCrystal > 0 ? ` · ${nextLvl.upgradeCrystal} Кр` : ''}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })()}
+                <button
+                  onClick={() => {
+                    setMovingUid(selectedBuilding.uid);
+                    notify('Кликните по свободной клетке');
+                  }}
+                  className="flex items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs hover:bg-slate-700"
+                >
+                  <Move className="h-3.5 w-3.5" />
+                  Переместить
+                </button>
+                {selectedBuildingDef.deletable && (
+                  <button
+                    onClick={handleDeleteSelected}
+                    className="flex items-center justify-center gap-1 rounded-lg border border-rose-800 bg-rose-950/60 px-3 py-2 text-xs text-rose-300 hover:bg-rose-900/60"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {mode === 'scout' && (
+            <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/90 p-4">
+              <h3 className="font-bold text-white">Выбор соперника</h3>
+              {opponents.map((bot) => (
+                <button
+                  key={bot.id}
+                  onClick={() => {
+                    setSelectedBot(bot);
+                    setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
+                  }}
+                  className={`w-full rounded-xl border p-3 text-left transition ${
+                    selectedBot.id === bot.id
+                      ? 'border-amber-500 bg-amber-500/10'
+                      : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-white">{bot.name}</span>
+                    <span className="text-xs text-emerald-400">{bot.trophies} 🏆</span>
+                  </div>
+                  <div className="mt-1 text-xs text-slate-400">
+                    Лут: {bot.rewardAlloy} Сплава • {bot.rewardCrystal} Кристаллов
+                  </div>
+                </button>
+              ))}
+              <div className="border-t border-slate-800 pt-3">
+                <div className="mb-1.5 text-[11px] font-medium text-slate-400">Атака по коду / ссылке</div>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={scoutCodeInput}
+                    onChange={(e) => {
+                      setScoutCodeInput(e.target.value);
+                      if (scoutCodeError) setScoutCodeError(null);
+                    }}
+                    placeholder="BR1:... или ?base=..."
+                    className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
+                  />
+                  <button
+                    onClick={() => setScoutCodeError(handleChallengeCode(scoutCodeInput))}
+                    className="shrink-0 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
+                  >
+                    Напасть
+                  </button>
+                </div>
+                {scoutCodeError && <div className="mt-1 text-[11px] text-rose-400">{scoutCodeError}</div>}
+              </div>
+            </div>
+          )}
+
+          {mode === 'raid' && engine && (
+            <div className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/90 p-4">
+              <div>
+                <div className="flex items-center justify-between text-sm">
+                  <span className="font-semibold text-white">Отряд высадки</span>
+                  <span className="font-bold text-sky-400">Слоты: {engine.remainingSlots}</span>
+                </div>
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
+                  {UNITS.map((u) => {
+                    const canAfford = engine.remainingSlots >= u.cost;
+                    return (
+                      <button
+                        key={u.id}
+                        onClick={() => {
+                          setSelectedUnitId(u.id);
+                          setSelectedAbilityId(null);
+                        }}
+                        className={`flex flex-col justify-between gap-1.5 rounded-xl border p-2.5 text-left transition ${
+                          selectedUnitId === u.id && !selectedAbilityId
+                            ? 'border-sky-400 bg-sky-500/15'
+                            : 'border-slate-700/70 bg-slate-950/60 hover:border-slate-600'
+                        } ${!canAfford ? 'opacity-55' : ''}`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <EntityIcon id={u.id} size={22} />
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-bold text-white">{u.name}</div>
+                              <div className="truncate text-[10px] text-sky-300/90">
+                                {UNIT_ROLES[u.id] ?? ''}
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                              canAfford
+                                ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
+                                : 'border-rose-500/40 bg-rose-950/60 text-rose-400'
+                            }`}
+                          >
+                            {u.cost} сл.
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 border-t border-slate-800/80 pt-1 text-[10px] text-slate-300 tabular-nums">
+                          <span>HP {u.hp}</span>
+                          <span>УРН {u.damage}</span>
+                          <span>ДАЛЬН {u.range}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-sm font-semibold text-white">Способности</div>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  {ABILITIES.map((a) => {
+                    const charges = engine.abilityCharges[a.id] ?? 0;
+                    return (
+                      <button
+                        key={a.id}
+                        disabled={charges <= 0}
+                        onClick={() => setSelectedAbilityId((prev) => (prev === a.id ? null : a.id))}
+                        className={`flex items-center gap-2 rounded-lg border p-2 text-left text-xs transition disabled:opacity-40 ${
+                          selectedAbilityId === a.id
+                            ? 'border-amber-400 bg-amber-500/20'
+                            : 'border-slate-700/70 bg-slate-950/60 hover:border-slate-600'
+                        }`}
+                      >
+                        <EntityIcon id={a.id} size={22} />
+                        <div className="min-w-0">
+                          <div className="truncate font-semibold text-white">{a.name}</div>
+                          <div className="text-[11px] text-slate-400">Зарядов: {charges}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+        </aside>
+      </main>
+
+      {showLegend && <LegendModal onClose={() => setShowLegend(false)} />}
+      {showTutorial && (
+        <TutorialOverlay
+          onComplete={handleCompleteTutorial}
+          onSkip={handleCompleteTutorial}
+          onStartPractice={startPracticeRaid}
+        />
+      )}
+
+      {battleResult && (
+        <ResultModal
+          result={battleResult}
+          onReturnBase={() => {
+            clearBaseQueryParam();
+            setBattleResult(null);
+            setMode('build');
+          }}
+          onNewRaid={() => {
+            setBattleResult(null);
+            setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
+            setMode('scout');
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+export default App;

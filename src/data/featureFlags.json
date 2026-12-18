@@ -1,0 +1,8 @@
+{
+  "enableSound": true,
+  "enable2xSpeed": true,
+  "enableUpgrades": true,
+  "scoutDurationSec": 15,
+  "raidDurationSec": 90,
+  "maxUnitSlots": 20
+}
