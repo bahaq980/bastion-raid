@@ -814,7 +814,7 @@ export function App() {
       </div>
 
       {/* Main Content */}
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 p-3 sm:p-4 lg:flex-row lg:items-start">
+      <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-4 p-3 sm:p-4 lg:flex-row lg:items-start">
         <div className="flex flex-1 items-center justify-center">
           <div className="relative aspect-square w-full max-w-[min(580px,calc(100vh-140px))]">
             <GameCanvas
@@ -964,9 +964,9 @@ export function App() {
         </div>
 
         {/* Side Panel */}
-        <aside className="flex w-full flex-col gap-3 lg:w-84 xl:w-88">
+        <aside className="flex w-full flex-col gap-3 lg:w-auto lg:shrink-0 lg:flex-row lg:items-start">
           {mode === 'build' && (
-            <div className="bastion-panel flex max-h-[calc(100vh-140px)] flex-col rounded-xl p-3.5">
+            <div className="bastion-panel flex max-h-[calc(100vh-140px)] w-full shrink-0 flex-col rounded-xl p-3.5 lg:w-[272px]">
               <div className="mb-2.5 flex items-center justify-between border-b border-slate-800/80 pb-2">
                 <h3 className="text-sm font-bold text-white">Постройки</h3>
                 <span
@@ -1078,9 +1078,9 @@ export function App() {
                     </button>
                     <button
                       onClick={() => openRandomScout()}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 px-3 py-2 text-xs font-bold text-white shadow-lg shadow-rose-950/40 hover:from-rose-500 hover:to-amber-500"
+                      className="flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 px-3 py-2 text-xs font-bold text-white shadow-lg shadow-rose-950/40 hover:from-rose-500 hover:to-amber-500"
                     >
-                      <Swords className="h-4 w-4" />
+                      <Swords className="h-4 w-4 shrink-0" />
                       В атаку!
                     </button>
                   </div>
@@ -1116,7 +1116,7 @@ export function App() {
           )}
 
           {mode === 'build' && selectedBuilding && selectedBuildingDef && (
-            <div className="rounded-xl border border-slate-700/60 bg-slate-900/75 p-3.5 backdrop-blur-md">
+            <div className="bastion-panel w-full shrink-0 rounded-xl p-3.5 lg:w-[260px]">
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-white">
                   {selectedBuildingDef.name} (Ур. {selectedBuilding.level})
@@ -1194,190 +1194,194 @@ export function App() {
           )}
 
           {mode === 'scout' && (
-            <div className="bastion-panel space-y-3 rounded-xl p-4">
-              <div className="flex items-center justify-between">
-                <h3 className="font-bold text-white">Рейд · Уровень {raidLevel}</h3>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                    randomBot.raidDifficulty === 'easy'
-                      ? 'bg-emerald-500/15 text-emerald-300'
-                      : randomBot.raidDifficulty === 'medium'
-                      ? 'bg-amber-500/15 text-amber-300'
-                      : randomBot.raidDifficulty === 'hard'
-                      ? 'bg-rose-500/15 text-rose-300'
-                      : 'bg-purple-500/20 text-purple-300'
+            <>
+              <div className="bastion-panel w-full shrink-0 space-y-3 rounded-xl p-4 lg:w-[272px]">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-bold text-white">Рейд · Уровень {raidLevel}</h3>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      randomBot.raidDifficulty === 'easy'
+                        ? 'bg-emerald-500/15 text-emerald-300'
+                        : randomBot.raidDifficulty === 'medium'
+                        ? 'bg-amber-500/15 text-amber-300'
+                        : randomBot.raidDifficulty === 'hard'
+                        ? 'bg-rose-500/15 text-rose-300'
+                        : 'bg-purple-500/20 text-purple-300'
+                    }`}
+                  >
+                    {DIFFICULTY_LABELS[randomBot.raidDifficulty]}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-1">
+                  {(['auto', 'easy', 'medium', 'hard', 'expert'] as RaidDifficultyChoice[]).map((choice) => {
+                    const active = raidDifficulty === choice;
+                    const label = choice === 'auto' ? 'Авто' : DIFFICULTY_LABELS[choice];
+                    return (
+                      <button
+                        key={choice}
+                        onClick={() => changeRaidDifficulty(choice)}
+                        className={`rounded-md border px-2 py-1 text-[10px] font-bold transition ${
+                          active
+                            ? 'border-amber-400 bg-amber-500/20 text-amber-300'
+                            : 'border-slate-700/80 bg-slate-950/70 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  onClick={() => {
+                    setSelectedBot(randomBot);
+                    setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
+                  }}
+                  className={`w-full rounded-xl border p-3 text-left transition ${
+                    selectedBot.id === randomBot.id
+                      ? 'border-amber-500 bg-amber-500/15'
+                      : 'border-slate-700 bg-slate-950/70 hover:border-slate-600'
                   }`}
                 >
-                  {DIFFICULTY_LABELS[randomBot.raidDifficulty]}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap gap-1">
-                {(['auto', 'easy', 'medium', 'hard', 'expert'] as RaidDifficultyChoice[]).map((choice) => {
-                  const active = raidDifficulty === choice;
-                  const label = choice === 'auto' ? 'Авто' : DIFFICULTY_LABELS[choice];
-                  return (
-                    <button
-                      key={choice}
-                      onClick={() => changeRaidDifficulty(choice)}
-                      className={`rounded-md border px-2 py-1 text-[10px] font-bold transition ${
-                        active
-                          ? 'border-amber-400 bg-amber-500/20 text-amber-300'
-                          : 'border-slate-700/80 bg-slate-950/70 text-slate-400 hover:border-slate-600 hover:text-slate-200'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <button
-                onClick={() => {
-                  setSelectedBot(randomBot);
-                  setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
-                }}
-                className={`w-full rounded-xl border p-3 text-left transition ${
-                  selectedBot.id === randomBot.id
-                    ? 'border-amber-500 bg-amber-500/15'
-                    : 'border-slate-700 bg-slate-950/70 hover:border-slate-600'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate font-bold text-white">{randomBot.name}</span>
-                  <span className="shrink-0 text-xs text-emerald-400">{randomBot.trophies} 🏆</span>
-                </div>
-                <div className="mt-1 text-xs text-slate-300">
-                  Лут: {randomBot.rewardAlloy} Сплава • {randomBot.rewardCrystal} Кристаллов
-                </div>
-              </button>
-
-              <button
-                onClick={rerollRandomBot}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
-              >
-                <Shuffle className="h-3.5 w-3.5 text-amber-400" />
-                Другая случайная база
-              </button>
-
-              <div className="rounded-lg border border-slate-800 bg-slate-950/60">
-                <button
-                  onClick={() => setShowLevelMap((v) => !v)}
-                  className="flex w-full items-center justify-between px-2.5 py-2 text-xs font-semibold text-slate-200 hover:text-white"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <MapIcon className="h-3.5 w-3.5 text-sky-400" />
-                    Карта уровней
-                  </span>
-                  {showLevelMap ? (
-                    <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
-                  ) : (
-                    <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
-                  )}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-bold text-white">{randomBot.name}</span>
+                    <span className="shrink-0 text-xs text-emerald-400">{randomBot.trophies} 🏆</span>
+                  </div>
+                  <div className="mt-1 text-xs text-slate-300">
+                    Лут: {randomBot.rewardAlloy} Сплава • {randomBot.rewardCrystal} Кристаллов
+                  </div>
                 </button>
-                {showLevelMap && (() => {
-                  const highestUnlocked = getHighestUnlockedLevel(raidProgress, raidLevel);
-                  const maxNode = Math.max(12, highestUnlocked + 2);
-                  const nodes = Array.from({ length: maxNode }, (_, idx) => idx + 1);
-                  return (
-                    <div className="grid grid-cols-4 gap-1.5 border-t border-slate-800/80 p-2">
-                      {nodes.map((lvl) => {
-                        const entry = raidProgress[lvl];
-                        const isCompleted = !!entry && entry.stars >= 1;
-                        const isCurrent = lvl === raidLevel;
-                        const isUnlocked = lvl <= highestUnlocked;
-                        return (
-                          <button
-                            key={lvl}
-                            disabled={!isUnlocked}
-                            onClick={() => openRandomScout(lvl)}
-                            className={`flex flex-col items-center justify-center rounded-lg border py-1.5 text-[11px] transition disabled:opacity-35 ${
-                              isCurrent
-                                ? 'border-amber-400 bg-amber-500/20 text-white ring-1 ring-amber-400/60'
-                                : isCompleted
-                                ? 'border-emerald-500/40 bg-emerald-950/40 text-emerald-200 hover:border-emerald-400'
-                                : isUnlocked
-                                ? 'border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500'
-                                : 'border-slate-800/80 bg-slate-950 text-slate-500'
-                            }`}
-                          >
-                            <span className="font-bold leading-none">{lvl}</span>
-                            <div className="mt-1 flex items-center gap-0.5">
-                              {[1, 2, 3].map((s) => (
-                                <Star
-                                  key={s}
-                                  className={`h-2.5 w-2.5 ${
-                                    isCompleted && entry.stars >= s
-                                      ? 'fill-amber-400 text-amber-400'
-                                      : 'text-slate-600'
-                                  }`}
-                                />
-                              ))}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  );
-                })()}
+
+                <button
+                  onClick={rerollRandomBot}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+                >
+                  <Shuffle className="h-3.5 w-3.5 text-amber-400" />
+                  Другая случайная база
+                </button>
               </div>
 
-              <div className="border-t border-slate-800 pt-2.5">
-                <div className="mb-1.5 text-[11px] font-medium text-slate-400">Классические базы</div>
-                <div className="space-y-1.5">
-                  {opponents.map((bot) => (
-                    <button
-                      key={bot.id}
-                      onClick={() => {
-                        setSelectedBot(bot);
-                        setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
-                      }}
-                      className={`w-full rounded-lg border px-2.5 py-2 text-left text-xs transition ${
-                        selectedBot.id === bot.id
-                          ? 'border-amber-500 bg-amber-500/10'
-                          : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-white">{bot.name}</span>
-                        <span className="text-[11px] text-emerald-400">{bot.trophies} 🏆</span>
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-slate-400">
-                        {bot.rewardAlloy} Спл • {bot.rewardCrystal} Кр
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="border-t border-slate-800 pt-3">
-                <div className="mb-1.5 text-[11px] font-medium text-slate-400">Атака по коду / ссылке</div>
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    value={scoutCodeInput}
-                    onChange={(e) => {
-                      setScoutCodeInput(e.target.value);
-                      if (scoutCodeError) setScoutCodeError(null);
-                    }}
-                    placeholder="BR1:... или ?base=..."
-                    className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
-                  />
+              <div className="bastion-panel w-full shrink-0 space-y-3 rounded-xl p-4 lg:w-[264px]">
+                <div className="rounded-lg border border-slate-800 bg-slate-950/60">
                   <button
-                    onClick={() => setScoutCodeError(handleChallengeCode(scoutCodeInput))}
-                    className="shrink-0 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
+                    onClick={() => setShowLevelMap((v) => !v)}
+                    className="flex w-full items-center justify-between px-2.5 py-2 text-xs font-semibold text-slate-200 hover:text-white"
                   >
-                    Напасть
+                    <span className="flex items-center gap-1.5">
+                      <MapIcon className="h-3.5 w-3.5 text-sky-400" />
+                      Карта уровней
+                    </span>
+                    {showLevelMap ? (
+                      <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                    )}
                   </button>
+                  {showLevelMap && (() => {
+                    const highestUnlocked = getHighestUnlockedLevel(raidProgress, raidLevel);
+                    const maxNode = Math.max(12, highestUnlocked + 2);
+                    const nodes = Array.from({ length: maxNode }, (_, idx) => idx + 1);
+                    return (
+                      <div className="grid grid-cols-4 gap-1.5 border-t border-slate-800/80 p-2">
+                        {nodes.map((lvl) => {
+                          const entry = raidProgress[lvl];
+                          const isCompleted = !!entry && entry.stars >= 1;
+                          const isCurrent = lvl === raidLevel;
+                          const isUnlocked = lvl <= highestUnlocked;
+                          return (
+                            <button
+                              key={lvl}
+                              disabled={!isUnlocked}
+                              onClick={() => openRandomScout(lvl)}
+                              className={`flex flex-col items-center justify-center rounded-lg border py-1.5 text-[11px] transition disabled:opacity-35 ${
+                                isCurrent
+                                  ? 'border-amber-400 bg-amber-500/20 text-white ring-1 ring-amber-400/60'
+                                  : isCompleted
+                                  ? 'border-emerald-500/40 bg-emerald-950/40 text-emerald-200 hover:border-emerald-400'
+                                  : isUnlocked
+                                  ? 'border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500'
+                                  : 'border-slate-800/80 bg-slate-950 text-slate-500'
+                              }`}
+                            >
+                              <span className="font-bold leading-none">{lvl}</span>
+                              <div className="mt-1 flex items-center gap-0.5">
+                                {[1, 2, 3].map((s) => (
+                                  <Star
+                                    key={s}
+                                    className={`h-2.5 w-2.5 ${
+                                      isCompleted && entry.stars >= s
+                                        ? 'fill-amber-400 text-amber-400'
+                                        : 'text-slate-600'
+                                    }`}
+                                  />
+                                ))}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                 </div>
-                {scoutCodeError && <div className="mt-1 text-[11px] text-rose-400">{scoutCodeError}</div>}
+
+                <div>
+                  <div className="mb-1.5 text-[11px] font-medium text-slate-400">Классические базы</div>
+                  <div className="space-y-1.5">
+                    {opponents.map((bot) => (
+                      <button
+                        key={bot.id}
+                        onClick={() => {
+                          setSelectedBot(bot);
+                          setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
+                        }}
+                        className={`w-full rounded-lg border px-2.5 py-2 text-left text-xs transition ${
+                          selectedBot.id === bot.id
+                            ? 'border-amber-500 bg-amber-500/10'
+                            : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-white">{bot.name}</span>
+                          <span className="text-[11px] text-emerald-400">{bot.trophies} 🏆</span>
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-400">
+                          {bot.rewardAlloy} Спл • {bot.rewardCrystal} Кр
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="border-t border-slate-800 pt-3">
+                  <div className="mb-1.5 text-[11px] font-medium text-slate-400">Атака по коду / ссылке</div>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={scoutCodeInput}
+                      onChange={(e) => {
+                        setScoutCodeInput(e.target.value);
+                        if (scoutCodeError) setScoutCodeError(null);
+                      }}
+                      placeholder="BR1:... или ?base=..."
+                      className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
+                    />
+                    <button
+                      onClick={() => setScoutCodeError(handleChallengeCode(scoutCodeInput))}
+                      className="shrink-0 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
+                    >
+                      Напасть
+                    </button>
+                  </div>
+                  {scoutCodeError && <div className="mt-1 text-[11px] text-rose-400">{scoutCodeError}</div>}
+                </div>
               </div>
-            </div>
+            </>
           )}
 
           {mode === 'raid' && engine && (
-            <div className="bastion-panel space-y-4 rounded-xl p-4">
-              <div>
+            <>
+              <div className="bastion-panel w-full shrink-0 rounded-xl p-4 lg:w-[264px]">
                 <div className="flex items-center justify-between text-sm">
                   <span className="font-semibold text-white">Отряд высадки</span>
                   <span className="font-bold text-sky-400">Слоты: {engine.remainingSlots}</span>
@@ -1429,212 +1433,220 @@ export function App() {
                 </div>
               </div>
 
-              {(() => {
-                const aliveUnits = engine.units.filter((u) => u.hp > 0);
-                const selectedAlive = aliveUnits.filter((u) => selectedUnitUids.includes(u.uid));
-                if (selectedAlive.length === 0) {
-                  if (aliveUnits.length === 0) return null;
+              <div className="bastion-panel w-full shrink-0 space-y-3 rounded-xl p-4 lg:w-[268px]">
+                {(() => {
+                  const aliveUnits = engine.units.filter((u) => u.hp > 0);
+                  const selectedAlive = aliveUnits.filter((u) => selectedUnitUids.includes(u.uid));
+                  if (selectedAlive.length === 0) {
+                    if (aliveUnits.length === 0) {
+                      return (
+                        <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-2 text-[11px] text-slate-400">
+                          Высади юнитов и зажми мышь на поле, чтобы выделить отряд рамкой.
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-2 text-[11px]">
+                        <span className="text-slate-400">Нажми или выдели рамкой</span>
+                        <button
+                          onClick={() => setSelectedUnitUids(aliveUnits.map((u) => u.uid))}
+                          className="shrink-0 rounded border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 font-semibold text-cyan-300 hover:bg-cyan-500/25"
+                        >
+                          Все ({aliveUnits.length})
+                        </button>
+                      </div>
+                    );
+                  }
+
+                  const manualTargetUid = selectedAlive.find((u) => u.manualTargetUid)?.manualTargetUid;
+                  const manualTargetBuilding = manualTargetUid
+                    ? engine.buildings.find((b) => b.uid === manualTargetUid && !b.destroyed)
+                    : undefined;
+                  const targetLabel = manualTargetBuilding
+                    ? getBuildingDef(manualTargetBuilding.typeId)?.name ?? manualTargetBuilding.typeId
+                    : 'Авто';
+
                   return (
-                    <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-2 text-[11px]">
-                      <span className="text-slate-400">Нажми на юнита на поле</span>
-                      <button
-                        onClick={() => setSelectedUnitUids(aliveUnits.map((u) => u.uid))}
-                        className="shrink-0 rounded border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 font-semibold text-cyan-300 hover:bg-cyan-500/25"
-                      >
-                        Все ({aliveUnits.length})
-                      </button>
-                    </div>
-                  );
-                }
-
-                const manualTargetUid = selectedAlive.find((u) => u.manualTargetUid)?.manualTargetUid;
-                const manualTargetBuilding = manualTargetUid
-                  ? engine.buildings.find((b) => b.uid === manualTargetUid && !b.destroyed)
-                  : undefined;
-                const targetLabel = manualTargetBuilding
-                  ? getBuildingDef(manualTargetBuilding.typeId)?.name ?? manualTargetBuilding.typeId
-                  : 'Авто';
-
-                return (
-                  <div className="rounded-xl border border-cyan-400/60 bg-cyan-950/25 p-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <div className="text-xs font-bold text-cyan-300">
-                          Выбран отряд ({selectedAlive.length})
+                    <div className="rounded-xl border border-cyan-400/60 bg-cyan-950/25 p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-bold text-cyan-300">
+                            Выбран отряд ({selectedAlive.length})
+                          </div>
+                          <div className="text-[10px] text-slate-300">
+                            Цель: <span className="font-semibold text-white">{targetLabel}</span>
+                          </div>
                         </div>
-                        <div className="text-[10px] text-slate-300">
-                          Цель: <span className="font-semibold text-white">{targetLabel}</span>
+                        <button
+                          onClick={() => {
+                            setSelectedUnitUids([]);
+                            setMultiSelectMode(false);
+                          }}
+                          className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] text-slate-300 hover:text-white"
+                          title="Снять выделение"
+                        >
+                          ✕
+                        </button>
+                      </div>
+
+                      <div className="mt-2 rounded-lg bg-cyan-500/15 px-2 py-1 text-[10px] font-medium text-cyan-100">
+                        Нажми на здание на поле, чтобы атаковать его
+                      </div>
+
+                      <div className="mt-2">
+                        <div className="mb-1 text-[10px] font-semibold text-slate-400">
+                          Быстрые команды (можно несколько):
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {([
+                            { id: 'power', label: 'Питающие' },
+                            { id: 'turret', label: 'Атакующие' },
+                            { id: 'wall', label: 'Стены' },
+                          ] as Array<{ id: TargetCategory; label: string }>).map((cat) => {
+                            const currentCats = selectedAlive[0]?.targetCategories ?? [];
+                            const active = currentCats.includes(cat.id);
+                            return (
+                              <button
+                                key={cat.id}
+                                onClick={() => {
+                                  const next = active
+                                    ? currentCats.filter((c) => c !== cat.id)
+                                    : [...currentCats, cat.id];
+                                  engine.setTargetCategories(
+                                    selectedAlive.map((u) => u.uid),
+                                    next
+                                  );
+                                  notify(
+                                    next.length > 0
+                                      ? `Команда: ${next
+                                          .map((c) =>
+                                            c === 'power'
+                                              ? 'Питающие'
+                                              : c === 'turret'
+                                              ? 'Атакующие'
+                                              : 'Стены'
+                                          )
+                                          .join(', ')}`
+                                      : 'Авто-выбор цели'
+                                  );
+                                }}
+                                className={`rounded-md border px-2 py-1 text-[10px] font-bold transition ${
+                                  active
+                                    ? 'border-amber-400 bg-amber-500/25 text-amber-200'
+                                    : 'border-slate-700 bg-slate-900/90 text-slate-300 hover:border-slate-500'
+                                }`}
+                              >
+                                {cat.label}
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
-                      <button
-                        onClick={() => {
-                          setSelectedUnitUids([]);
-                          setMultiSelectMode(false);
-                        }}
-                        className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] text-slate-300 hover:text-white"
-                        title="Снять выделение"
-                      >
-                        ✕
-                      </button>
-                    </div>
 
-                    <div className="mt-2 rounded-lg bg-cyan-500/15 px-2 py-1 text-[10px] font-medium text-cyan-100">
-                      Нажми на здание на поле, чтобы атаковать его
-                    </div>
-
-                    <div className="mt-2">
-                      <div className="mb-1 text-[10px] font-semibold text-slate-400">
-                        Быстрые команды (можно несколько):
-                      </div>
-                      <div className="flex flex-wrap gap-1">
-                        {([
-                          { id: 'power', label: 'Питающие' },
-                          { id: 'turret', label: 'Атакующие' },
-                          { id: 'wall', label: 'Стены' },
-                        ] as Array<{ id: TargetCategory; label: string }>).map((cat) => {
-                          const currentCats = selectedAlive[0]?.targetCategories ?? [];
-                          const active = currentCats.includes(cat.id);
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        <button
+                          onClick={() => setMultiSelectMode((m) => !m)}
+                          className={`rounded px-2 py-0.5 text-[10px] font-bold transition ${
+                            multiSelectMode
+                              ? 'border border-cyan-400/60 bg-cyan-500/25 text-cyan-200'
+                              : 'border border-slate-700 bg-slate-900 text-slate-300'
+                          }`}
+                        >
+                          + Группа
+                        </button>
+                        <button
+                          onClick={() => {
+                            engine.setManualTarget(selectedAlive.map((u) => u.uid), null);
+                            notify('Авто-выбор цели');
+                          }}
+                          className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-slate-300 hover:bg-slate-800"
+                        >
+                          Авто
+                        </button>
+                        <button
+                          onClick={() => setSelectedUnitUids(aliveUnits.map((u) => u.uid))}
+                          className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] text-slate-200 hover:border-cyan-400/60"
+                        >
+                          Все ({aliveUnits.length})
+                        </button>
+                        {UNITS.map((u) => {
+                          const ofType = aliveUnits.filter((su) => su.typeId === u.id);
+                          if (ofType.length === 0) return null;
                           return (
                             <button
-                              key={cat.id}
-                              onClick={() => {
-                                const next = active
-                                  ? currentCats.filter((c) => c !== cat.id)
-                                  : [...currentCats, cat.id];
-                                engine.setTargetCategories(
-                                  selectedAlive.map((u) => u.uid),
-                                  next
-                                );
-                                notify(
-                                  next.length > 0
-                                    ? `Команда: ${next
-                                        .map((c) =>
-                                          c === 'power'
-                                            ? 'Питающие'
-                                            : c === 'turret'
-                                            ? 'Атакующие'
-                                            : 'Стены'
-                                        )
-                                        .join(', ')}`
-                                    : 'Авто-выбор цели'
-                                );
-                              }}
-                              className={`rounded-md border px-2 py-1 text-[10px] font-bold transition ${
-                                active
-                                  ? 'border-amber-400 bg-amber-500/25 text-amber-200'
-                                  : 'border-slate-700 bg-slate-900/90 text-slate-300 hover:border-slate-500'
-                              }`}
+                              key={u.id}
+                              onClick={() => setSelectedUnitUids(ofType.map((su) => su.uid))}
+                              className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] text-slate-300 hover:border-cyan-400/60"
                             >
-                              {cat.label}
+                              {u.name.slice(0, 4)}. ({ofType.length})
                             </button>
                           );
                         })}
                       </div>
-                    </div>
 
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      <button
-                        onClick={() => setMultiSelectMode((m) => !m)}
-                        className={`rounded px-2 py-0.5 text-[10px] font-bold transition ${
-                          multiSelectMode
-                            ? 'border border-cyan-400/60 bg-cyan-500/25 text-cyan-200'
-                            : 'border border-slate-700 bg-slate-900 text-slate-300'
-                        }`}
-                      >
-                        + Группа
-                      </button>
-                      <button
-                        onClick={() => {
-                          engine.setManualTarget(selectedAlive.map((u) => u.uid), null);
-                          notify('Авто-выбор цели');
-                        }}
-                        className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-slate-300 hover:bg-slate-800"
-                      >
-                        Авто
-                      </button>
-                      <button
-                        onClick={() => setSelectedUnitUids(aliveUnits.map((u) => u.uid))}
-                        className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] text-slate-200 hover:border-cyan-400/60"
-                      >
-                        Все ({aliveUnits.length})
-                      </button>
-                      {UNITS.map((u) => {
-                        const ofType = aliveUnits.filter((su) => su.typeId === u.id);
-                        if (ofType.length === 0) return null;
-                        return (
-                          <button
-                            key={u.id}
-                            onClick={() => setSelectedUnitUids(ofType.map((su) => su.uid))}
-                            className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] text-slate-300 hover:border-cyan-400/60"
-                          >
-                            {u.name.slice(0, 4)}. ({ofType.length})
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="mt-2 flex gap-1.5">
-                      {(['G1', 'G2'] as const).map((gKey) => (
-                        <div key={gKey} className="flex flex-1 overflow-hidden rounded-lg border border-slate-700 bg-slate-950/70">
-                          <button
-                            onClick={() =>
-                              setSelectedUnitUids(
-                                unitGroups[gKey].filter((id) => aliveUnits.some((u) => u.uid === id))
-                              )
-                            }
-                            className="flex-1 px-2 py-1 text-[10px] font-bold text-cyan-300 hover:bg-slate-800"
-                          >
-                            {gKey} ({unitGroups[gKey].filter((id) => aliveUnits.some((u) => u.uid === id)).length})
-                          </button>
-                          <button
-                            onClick={() => {
-                              setUnitGroups((prev) => ({
-                                ...prev,
-                                [gKey]: selectedAlive.map((u) => u.uid),
-                              }));
-                              notify(`Сохранено в ${gKey}`);
-                            }}
-                            className="border-l border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:bg-slate-800 hover:text-white"
-                            title={`Сохранить выделение в ${gKey}`}
-                          >
-                            +
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })()}
-
-              <div>
-                <div className="text-sm font-semibold text-white">Способности</div>
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  {ABILITIES.map((a) => {
-                    const charges = engine.abilityCharges[a.id] ?? 0;
-                    return (
-                      <button
-                        key={a.id}
-                        disabled={charges <= 0}
-                        onClick={() => setSelectedAbilityId((prev) => (prev === a.id ? null : a.id))}
-                        className={`flex items-center gap-2 rounded-lg border p-2 text-left text-xs transition disabled:opacity-40 ${
-                          selectedAbilityId === a.id
-                            ? 'border-amber-400 bg-amber-500/20'
-                            : 'border-slate-700/70 bg-slate-950/60 hover:border-slate-600'
-                        }`}
-                      >
-                        <EntityIcon id={a.id} size={22} />
-                        <div className="min-w-0">
-                          <div className="truncate font-semibold text-white">{a.name}</div>
-                          <div className="text-[11px] text-slate-400">
-                            {a.duration}с · Зарядов: {charges}
+                      <div className="mt-2 flex gap-1.5">
+                        {(['G1', 'G2'] as const).map((gKey) => (
+                          <div key={gKey} className="flex flex-1 overflow-hidden rounded-lg border border-slate-700 bg-slate-950/70">
+                            <button
+                              onClick={() =>
+                                setSelectedUnitUids(
+                                  unitGroups[gKey].filter((id) => aliveUnits.some((u) => u.uid === id))
+                                )
+                              }
+                              className="flex-1 px-2 py-1 text-[10px] font-bold text-cyan-300 hover:bg-slate-800"
+                            >
+                              {gKey} ({unitGroups[gKey].filter((id) => aliveUnits.some((u) => u.uid === id)).length})
+                            </button>
+                            <button
+                              onClick={() => {
+                                setUnitGroups((prev) => ({
+                                  ...prev,
+                                  [gKey]: selectedAlive.map((u) => u.uid),
+                                }));
+                                notify(`Сохранено в ${gKey}`);
+                              }}
+                              className="border-l border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:bg-slate-800 hover:text-white"
+                              title={`Сохранить выделение в ${gKey}`}
+                            >
+                              +
+                            </button>
                           </div>
-                        </div>
-                      </button>
-                    );
-                  })}
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                <div>
+                  <div className="text-sm font-semibold text-white">Способности</div>
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
+                    {ABILITIES.map((a) => {
+                      const charges = engine.abilityCharges[a.id] ?? 0;
+                      return (
+                        <button
+                          key={a.id}
+                          disabled={charges <= 0}
+                          onClick={() => setSelectedAbilityId((prev) => (prev === a.id ? null : a.id))}
+                          className={`flex items-center gap-2 rounded-lg border p-2 text-left text-xs transition disabled:opacity-40 ${
+                            selectedAbilityId === a.id
+                              ? 'border-amber-400 bg-amber-500/20'
+                              : 'border-slate-700/70 bg-slate-950/60 hover:border-slate-600'
+                          }`}
+                        >
+                          <EntityIcon id={a.id} size={22} />
+                          <div className="min-w-0">
+                            <div className="truncate font-semibold text-white">{a.name}</div>
+                            <div className="text-[11px] text-slate-400">
+                              {a.duration}с · Зарядов: {charges}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
-            </div>
+            </>
           )}
         </aside>
       </main>
