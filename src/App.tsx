@@ -642,16 +642,16 @@ export function App() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#0b0f17] bg-[radial-gradient(ellipse_at_top,_rgba(30,41,59,0.35),_transparent_70%)] text-slate-100">
+    <div className="flex min-h-screen flex-col text-slate-100">
       {/* Top HUD */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 bg-slate-950/85 px-4 py-2.5 backdrop-blur-md">
+      <header className="bastion-panel sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-x-0 border-t-0 px-4 py-2.5">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-500/20 text-amber-400">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-400/50 bg-gradient-to-br from-amber-500/30 to-slate-950 text-amber-300 shadow-[0_0_16px_rgba(245,158,11,0.28)]">
             <Zap className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-base font-bold tracking-wide text-white">BASTION RAID</h1>
-            <p className="text-xs text-slate-400">
+            <h1 className="text-base font-black tracking-widest text-white">BASTION RAID</h1>
+            <p className="text-xs text-slate-300">
               {mode === 'build' ? 'Редактор базы' : mode === 'scout' ? 'Разведка цели' : `Бой: ${selectedBot.name}`}
             </p>
           </div>
@@ -684,14 +684,14 @@ export function App() {
           )}
           <button
             onClick={() => setSoundOn((s) => !s)}
-            className="rounded-lg border border-slate-700/70 bg-slate-900/80 p-2 text-slate-300 hover:bg-slate-800"
+            className="bastion-btn-surface rounded-lg p-2 text-slate-200"
             title="Звук"
           >
             {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
           </button>
           <button
             onClick={() => setShowLegend(true)}
-            className="rounded-lg border border-slate-700/70 bg-slate-900/80 p-2 text-slate-300 hover:bg-slate-800"
+            className="bastion-btn-surface rounded-lg p-2 text-slate-200"
             title="Справочник"
           >
             <HelpCircle className="h-4 w-4" />
@@ -701,7 +701,7 @@ export function App() {
               clearBaseQueryParam();
               setMode('menu');
             }}
-            className="flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/80 px-2.5 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800"
+            className="bastion-btn-surface flex items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-bold text-slate-100"
             title="В главное меню"
           >
             <Home className="h-3.5 w-3.5" />
@@ -717,14 +717,14 @@ export function App() {
                   void storage.saveProfile(profile);
                   notify('База сохранена');
                 }}
-                className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm font-medium hover:bg-slate-700"
+                className="bastion-btn-surface flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-bold text-slate-100"
               >
-                <Save className="h-4 w-4" />
+                <Save className="h-4 w-4 text-sky-400" />
                 Сохранить базу
               </button>
               <button
                 onClick={() => openRandomScout()}
-                className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-rose-600 to-amber-600 px-5 py-2 text-sm font-bold text-white shadow-lg shadow-rose-950/50 hover:from-rose-500 hover:to-amber-500"
+                className="bastion-btn-rose flex items-center gap-1.5 rounded-lg px-5 py-2 text-sm font-black uppercase tracking-wide"
               >
                 <Swords className="h-4 w-4" />
                 В атаку!
@@ -735,13 +735,13 @@ export function App() {
             <>
               <button
                 onClick={() => setMode('build')}
-                className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm hover:bg-slate-700"
+                className="bastion-btn-surface rounded-lg px-3 py-2 text-sm font-bold text-slate-100"
               >
                 Назад
               </button>
               <button
                 onClick={() => startRaid(selectedBot)}
-                className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-amber-400"
+                className="bastion-btn-amber flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-black"
               >
                 <Crosshair className="h-4 w-4" />
                 В бой сразу ({scoutTimer}с)
@@ -895,7 +895,7 @@ export function App() {
         {/* Side Panel */}
         <aside className="flex w-full flex-col gap-3 lg:w-84 xl:w-88">
           {mode === 'build' && (
-            <div className="flex max-h-[calc(100vh-140px)] flex-col rounded-xl border border-slate-700/60 bg-slate-900/75 p-3.5 backdrop-blur-md">
+            <div className="bastion-panel flex max-h-[calc(100vh-140px)] flex-col rounded-xl p-3.5">
               <div className="mb-2.5 flex items-center justify-between border-b border-slate-800/80 pb-2">
                 <h3 className="text-sm font-bold text-white">Постройки</h3>
                 <span
@@ -1123,7 +1123,7 @@ export function App() {
           )}
 
           {mode === 'scout' && (
-            <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/90 p-4">
+            <div className="bastion-panel space-y-3 rounded-xl p-4">
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-white">Рейд · Уровень {raidLevel}</h3>
                 <span
@@ -1305,7 +1305,7 @@ export function App() {
           )}
 
           {mode === 'raid' && engine && (
-            <div className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/90 p-4">
+            <div className="bastion-panel space-y-4 rounded-xl p-4">
               <div>
                 <div className="flex items-center justify-between text-sm">
                   <span className="font-semibold text-white">Отряд высадки</span>
