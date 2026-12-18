@@ -87,79 +87,103 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = React.memo(({
         <div className="mb-4 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
           {step === 1 ? (
             <div className="space-y-2.5">
-              <div className="relative mx-auto h-36 w-full max-w-[280px] rounded-lg border border-slate-800 bg-[#0b0f17] p-2">
-                <svg viewBox="0 0 280 120" className="h-full w-full">
+              <div className="relative mx-auto h-40 w-full max-w-[320px] rounded-lg border border-slate-800 bg-[#0b0f17] p-2">
+                <svg viewBox="0 0 300 132" className="h-full w-full">
+                  <defs>
+                    <pattern id="tut-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+                      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1e293b" strokeWidth="0.7" />
+                    </pattern>
+                  </defs>
+                  <rect width="300" height="132" fill="url(#tut-grid)" opacity="0.65" />
+
                   {/* Power lines */}
                   <line
-                    x1="50"
-                    y1="60"
-                    x2="135"
-                    y2="60"
-                    stroke={relayBroken ? '#334155' : '#f59e0b'}
-                    strokeWidth="2.5"
-                    strokeDasharray={relayBroken ? '4 4' : undefined}
+                    x1="54"
+                    y1="62"
+                    x2="146"
+                    y2="62"
+                    stroke={relayBroken ? '#475569' : '#f59e0b'}
+                    strokeWidth="2.8"
+                    strokeDasharray={relayBroken ? '5 4' : undefined}
                   />
                   <line
-                    x1="135"
-                    y1="60"
-                    x2="225"
-                    y2="25"
-                    stroke={relayBroken ? '#334155' : '#f59e0b'}
-                    strokeWidth="2.5"
-                    strokeDasharray={relayBroken ? '4 4' : undefined}
+                    x1="146"
+                    y1="62"
+                    x2="242"
+                    y2="32"
+                    stroke={relayBroken ? '#475569' : '#f59e0b'}
+                    strokeWidth="2.8"
+                    strokeDasharray={relayBroken ? '5 4' : undefined}
                   />
                   <line
-                    x1="135"
-                    y1="60"
-                    x2="225"
-                    y2="95"
-                    stroke={relayBroken ? '#334155' : '#f59e0b'}
-                    strokeWidth="2.5"
-                    strokeDasharray={relayBroken ? '4 4' : undefined}
+                    x1="146"
+                    y1="62"
+                    x2="242"
+                    y2="92"
+                    stroke={relayBroken ? '#475569' : '#f59e0b'}
+                    strokeWidth="2.8"
+                    strokeDasharray={relayBroken ? '5 4' : undefined}
                   />
-                  {/* Core */}
-                  <circle cx="50" cy="60" r="16" fill="#111827" stroke="#f59e0b" strokeWidth="2" />
-                  <text x="50" y="64" textAnchor="middle" fill="#f59e0b" fontSize="9" fontWeight="bold">
-                    CORE
+
+                  {/* Core (octagonal reactor) */}
+                  <g transform="translate(30, 38) scale(2)">
+                    <polygon points="8,3 16,3 21,8 21,16 16,21 8,21 3,16 3,8" fill="#111827" stroke="#f59e0b" strokeWidth="1.6" />
+                    <circle cx="12" cy="12" r="5" fill="none" stroke="#10b981" strokeWidth="1.3" strokeDasharray="3 2" />
+                    <circle cx="12" cy="12" r="2.5" fill="#f59e0b" />
+                  </g>
+                  <text x="54" y="96" textAnchor="middle" fill="#fbbf24" fontSize="9.5" fontWeight="600">
+                    Ядро
                   </text>
-                  {/* Relay */}
-                  <circle
-                    cx="135"
-                    cy="60"
-                    r="14"
-                    fill="#0f172a"
-                    stroke={relayBroken ? '#ef4444' : '#f59e0b'}
-                    strokeWidth="2"
-                    opacity={relayBroken ? 0.45 : 1}
-                  />
-                  <text x="135" y="63" textAnchor="middle" fill={relayBroken ? '#ef4444' : '#fbbf24'} fontSize="8" fontWeight="bold">
-                    {relayBroken ? '✕' : 'RELAY'}
-                  </text>
-                  {/* Turrets */}
-                  {[25, 95].map((ty, idx) => (
-                    <g key={idx} opacity={relayBroken ? 0.4 : 1}>
-                      <rect
-                        x="212"
-                        y={ty - 12}
-                        width="26"
-                        height="24"
-                        rx="4"
-                        fill="#111827"
-                        stroke={relayBroken ? '#ef4444' : '#10b981'}
-                        strokeWidth="2"
-                      />
-                      <text
-                        x="225"
-                        y={ty + 4}
-                        textAnchor="middle"
-                        fill={relayBroken ? '#ef4444' : '#10b981'}
-                        fontSize="10"
-                        fontWeight="bold"
-                      >
-                        {relayBroken ? '⚡✕' : 'T'}
-                      </text>
+
+                  {/* Relay (transformer coil) */}
+                  <g transform="translate(124, 40) scale(1.83)" opacity={relayBroken ? 0.38 : 1}>
+                    <circle cx="12" cy="12" r="6.2" fill="#0f172a" stroke={relayBroken ? '#ef4444' : '#f59e0b'} strokeWidth="1.8" />
+                    <path d="M4 12H20M12 4V20" stroke={relayBroken ? '#ef4444' : '#fbbf24'} strokeWidth="1.8" />
+                    <circle cx="12" cy="12" r="2.4" fill={relayBroken ? '#ef4444' : '#10b981'} />
+                  </g>
+                  {relayBroken && (
+                    <g transform="translate(146, 62)">
+                      <line x1="-10" y1="-10" x2="10" y2="10" stroke="#ef4444" strokeWidth="3" strokeLinecap="round" />
+                      <line x1="10" y1="-10" x2="-10" y2="10" stroke="#ef4444" strokeWidth="3" strokeLinecap="round" />
                     </g>
-                  ))}
+                  )}
+                  <text x="146" y="96" textAnchor="middle" fill={relayBroken ? '#f87171' : '#fbbf24'} fontSize="9.5" fontWeight="600">
+                    {relayBroken ? 'Сломлено' : 'Реле'}
+                  </text>
+
+                  {/* Top weapon: Twin-barrel Turret */}
+                  <g transform="translate(222, 12) scale(1.66)" opacity={relayBroken ? 0.35 : 1}>
+                    <rect x="5" y="5" width="14" height="14" rx="2" fill="#111827" stroke={relayBroken ? '#ef4444' : '#10b981'} strokeWidth="1.7" />
+                    <rect x="12" y="8.5" width="8" height="2.2" fill={relayBroken ? '#64748b' : '#10b981'} />
+                    <rect x="12" y="13.3" width="8" height="2.2" fill={relayBroken ? '#64748b' : '#10b981'} />
+                    <circle cx="12" cy="12" r="4" fill={relayBroken ? '#475569' : '#10b981'} />
+                  </g>
+                  {relayBroken && (
+                    <g transform="translate(235, 13)">
+                      <circle cx="7" cy="7" r="7" fill="#0f172a" stroke="#ef4444" strokeWidth="1.4" />
+                      <path d="M8 2.5L4.5 7.5H7L6 11.5L9.5 6.5H7L8 2.5Z" fill="#94a3b8" />
+                      <line x1="2.5" y1="2.5" x2="11.5" y2="11.5" stroke="#ef4444" strokeWidth="1.6" strokeLinecap="round" />
+                    </g>
+                  )}
+                  <text x="242" y="56" textAnchor="middle" fill={relayBroken ? '#f87171' : '#6ee7b7'} fontSize="9" fontWeight="600">
+                    Пулемёт
+                  </text>
+
+                  {/* Bottom weapon: Laser Rail */}
+                  <g transform="translate(222, 72) scale(1.66)" opacity={relayBroken ? 0.35 : 1}>
+                    <polygon points="20,12 5,5 8,12 5,19" fill="#111827" stroke={relayBroken ? '#ef4444' : '#ec4899'} strokeWidth="1.8" />
+                    <circle cx="11" cy="12" r="2.2" fill={relayBroken ? '#475569' : '#38bdf8'} />
+                  </g>
+                  {relayBroken && (
+                    <g transform="translate(235, 73)">
+                      <circle cx="7" cy="7" r="7" fill="#0f172a" stroke="#ef4444" strokeWidth="1.4" />
+                      <path d="M8 2.5L4.5 7.5H7L6 11.5L9.5 6.5H7L8 2.5Z" fill="#94a3b8" />
+                      <line x1="2.5" y1="2.5" x2="11.5" y2="11.5" stroke="#ef4444" strokeWidth="1.6" strokeLinecap="round" />
+                    </g>
+                  )}
+                  <text x="242" y="116" textAnchor="middle" fill={relayBroken ? '#f87171' : '#f9a8d4'} fontSize="9" fontWeight="600">
+                    Лазер
+                  </text>
                 </svg>
               </div>
               <div className="flex items-center justify-between gap-2">
