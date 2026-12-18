@@ -114,8 +114,24 @@ export class BattleEngine {
       targetUid: null,
       path: [],
       repathTimer: 0,
+      manualTargetUid: null,
+      facingAngle: 0,
+      state: 'idle',
+      stuckTimer: 0,
     });
     return true;
+  }
+
+  public setManualTarget(unitUids: string[], targetUid: string | null): void {
+    const idSet = new Set(unitUids);
+    for (const u of this.units) {
+      if (u.hp <= 0 || !idSet.has(u.uid)) continue;
+      u.manualTargetUid = targetUid;
+      u.targetUid = targetUid;
+      u.path = [];
+      u.repathTimer = 0;
+      u.stuckTimer = 0;
+    }
   }
 
   public useAbility(abilityId: string, x: number, y: number): boolean {
@@ -229,6 +245,7 @@ export class BattleEngine {
       if (u.smokeTimer > 0) u.smokeTimer = Math.max(0, u.smokeTimer - dt);
       if (u.stunTimer > 0) {
         u.stunTimer = Math.max(0, u.stunTimer - dt);
+        u.state = 'stunned';
         continue;
       }
       if (u.attackCooldown > 0) u.attackCooldown = Math.max(0, u.attackCooldown - dt);
@@ -237,17 +254,17 @@ export class BattleEngine {
       const def = getUnitDef(u.typeId);
       if (!def) continue;
 
-      // Acquire or validate target
-      let target = this.buildings.find((b) => b.uid === u.targetUid && !b.destroyed);
+      const target = this.selectUnitTarget(u, def.priority, def.flying, blockedSet);
       if (!target) {
-        target = this.pickUnitTarget(u, def.priority, def.flying, blockedSet);
-        u.targetUid = target?.uid ?? null;
-        u.path = [];
+        u.state = 'idle';
+        continue;
       }
-      if (!target) continue;
 
       const dist = Math.hypot(target.x - u.x, target.y - u.y);
       if (dist <= def.range) {
+        u.state = 'attacking';
+        u.stuckTimer = 0;
+        u.facingAngle = Math.atan2(target.y - u.y, target.x - u.x);
         if (u.attackCooldown <= 0) {
           u.attackCooldown = def.attackInterval;
           const isBonus = def.bonusVsTags.includes(target.typeId);
@@ -265,39 +282,121 @@ export class BattleEngine {
           });
         }
       } else {
-        // Move toward target (recompute A* only when path is empty or gridVersion changed)
-        if (u.path.length === 0 || u.pathGridVersion !== this.gridVersion) {
-          u.pathGridVersion = this.gridVersion;
-          const computed = findPath(
-            { x: u.x, y: u.y },
-            { x: target.x, y: target.y },
-            blockedSet,
-            def.flying
-          );
-          if (computed && computed.length > 0) {
-            u.path = computed;
-          } else if (!def.flying) {
-            // Path blocked by walls: switch target to nearest wall
-            const nearestWall = this.findNearestBuilding(u.x, u.y, (b) => b.typeId === 'wall');
-            if (nearestWall) {
-              u.targetUid = nearestWall.uid;
-              u.path = [{ x: nearestWall.x, y: nearestWall.y }];
-            }
-          }
-        }
+        u.state = 'moving';
+        this.updateUnitMovement(u, target, def.speed, def.flying, def.range, dt, blockedSet);
+      }
+    }
+  }
 
-        const nextWp = u.path[0] ?? { x: target.x, y: target.y };
-        const dx = nextWp.x - u.x;
-        const dy = nextWp.y - u.y;
-        const stepDist = Math.hypot(dx, dy);
-        const move = def.speed * dt;
-        if (stepDist <= move) {
-          u.x = nextWp.x;
-          u.y = nextWp.y;
-          u.path.shift();
-        } else if (stepDist > 0.001) {
-          u.x += (dx / stepDist) * move;
-          u.y += (dy / stepDist) * move;
+  private selectUnitTarget(
+    u: SimUnit,
+    priority: string,
+    flying: boolean,
+    blockedSet: Set<number>
+  ): SimBuilding | undefined {
+    if (u.manualTargetUid) {
+      const manual = this.buildings.find((b) => b.uid === u.manualTargetUid && !b.destroyed);
+      if (manual) {
+        u.targetUid = manual.uid;
+        return manual;
+      }
+      u.manualTargetUid = null;
+      u.targetUid = null;
+      u.path = [];
+    }
+
+    let target = this.buildings.find((b) => b.uid === u.targetUid && !b.destroyed);
+    if (!target) {
+      target = this.pickUnitTarget(u, priority, flying, blockedSet);
+      u.targetUid = target?.uid ?? null;
+      u.path = [];
+    }
+    return target;
+  }
+
+  private updateUnitMovement(
+    u: SimUnit,
+    target: SimBuilding,
+    speed: number,
+    flying: boolean,
+    range: number,
+    dt: number,
+    blockedSet: Set<number>
+  ): void {
+    if (u.path.length === 0 || u.pathGridVersion !== this.gridVersion) {
+      u.pathGridVersion = this.gridVersion;
+      const computed = findPath(
+        { x: u.x, y: u.y },
+        { x: target.x, y: target.y },
+        blockedSet,
+        flying
+      );
+      if (computed && computed.length > 0) {
+        u.path = computed;
+      } else if (!flying) {
+        const nearestWall = this.findNearestBuilding(u.x, u.y, (b) => b.typeId === 'wall');
+        if (nearestWall) {
+          u.targetUid = nearestWall.uid;
+          u.path = [{ x: nearestWall.x, y: nearestWall.y }];
+        }
+      }
+    }
+
+    const nextWp = u.path[0] ?? { x: target.x, y: target.y };
+    const dx = nextWp.x - u.x;
+    const dy = nextWp.y - u.y;
+    const stepDist = Math.hypot(dx, dy);
+    const move = speed * dt;
+
+    const prevX = u.x;
+    const prevY = u.y;
+
+    if (stepDist <= move) {
+      u.x = nextWp.x;
+      u.y = nextWp.y;
+      u.path.shift();
+    } else if (stepDist > 0.001) {
+      let vx = (dx / stepDist) * move;
+      let vy = (dy / stepDist) * move;
+
+      // Separation steering from nearby same-layer allies
+      for (const other of this.units) {
+        if (other.uid === u.uid || other.hp <= 0) continue;
+        const otherDef = getUnitDef(other.typeId);
+        if (!otherDef || otherDef.flying !== flying) continue;
+        const ox = u.x - other.x;
+        const oy = u.y - other.y;
+        const od = Math.hypot(ox, oy);
+        if (od > 0.001 && od < 0.45) {
+          const push = ((0.45 - od) / 0.45) * move * 0.45;
+          vx += (ox / od) * push;
+          vy += (oy / od) * push;
+        }
+      }
+
+      const nextX = Math.max(0, Math.min(GRID_SIZE - 1, u.x + vx));
+      const nextY = Math.max(0, Math.min(GRID_SIZE - 1, u.y + vy));
+      if (Math.hypot(target.x - nextX, target.y - nextY) >= Math.max(0.35, range - 0.15)) {
+        u.x = nextX;
+        u.y = nextY;
+      }
+    }
+
+    const moved = Math.hypot(u.x - prevX, u.y - prevY);
+    if (moved > 0.002) {
+      u.facingAngle = Math.atan2(u.y - prevY, u.x - prevX);
+      u.stuckTimer = 0;
+    } else {
+      u.stuckTimer = (u.stuckTimer ?? 0) + dt;
+      if (u.stuckTimer >= 0.6) {
+        u.stuckTimer = 0;
+        u.path = [];
+        if (!flying) {
+          const nearestWall = this.findNearestBuilding(u.x, u.y, (b) => b.typeId === 'wall');
+          if (nearestWall && Math.hypot(nearestWall.x - u.x, nearestWall.y - u.y) <= 2.2) {
+            u.targetUid = nearestWall.uid;
+            u.path = [{ x: nearestWall.x, y: nearestWall.y }];
+          }
         }
       }
     }

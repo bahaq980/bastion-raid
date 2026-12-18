@@ -96,6 +96,9 @@ export function App() {
   const [scoutTimer, setScoutTimer] = useState(FEATURE_FLAGS.scoutDurationSec);
   const [selectedUnitId, setSelectedUnitId] = useState<string>(UNITS[0].id);
   const [selectedAbilityId, setSelectedAbilityId] = useState<string | null>(null);
+  const [selectedUnitUids, setSelectedUnitUids] = useState<string[]>([]);
+  const [multiSelectMode, setMultiSelectMode] = useState(false);
+  const [unitGroups, setUnitGroups] = useState<{ G1: string[]; G2: string[] }>({ G1: [], G2: [] });
   const [speedMultiplier, setSpeedMultiplier] = useState<1 | 2>(1);
   const [isPracticeRaid, setIsPracticeRaid] = useState(false);
   const [raidTick, setRaidTick] = useState(0);
@@ -120,8 +123,16 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    sound.enabled = soundOn;
-  }, [soundOn]);
+    if (mode !== 'raid') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedUnitUids([]);
+        setSelectedAbilityId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mode]);
 
   const notify = useCallback((msg: string) => {
     setStatusMsg(msg);
@@ -162,12 +173,18 @@ export function App() {
     return () => clearInterval(id);
   }, [mode]);
 
+  useEffect(() => {
+    sound.enabled = soundOn;
+  }, [soundOn]);
+
   const startRaid = useCallback(
     (bot: BotBase, practice = false) => {
       setIsPracticeRaid(practice);
       setSelectedBot(bot);
       setBattleResult(null);
       setSelectedAbilityId(null);
+      setSelectedUnitUids([]);
+      setUnitGroups({ G1: [], G2: [] });
       setSpeedMultiplier(1);
       engineRef.current = new BattleEngine(bot, {
         rewardAlloy: bot.rewardAlloy,
@@ -338,6 +355,39 @@ export function App() {
       return;
     }
 
+    // 1. Check if clicking an alive unit
+    const clickedUnit = engine.units.find(
+      (u) => u.hp > 0 && Math.hypot(u.x - x, u.y - y) <= 0.65
+    );
+    if (clickedUnit) {
+      setSelectedUnitUids((prev) => {
+        if (multiSelectMode) {
+          return prev.includes(clickedUnit.uid)
+            ? prev.filter((id) => id !== clickedUnit.uid)
+            : [...prev, clickedUnit.uid];
+        }
+        return prev.length === 1 && prev[0] === clickedUnit.uid ? [] : [clickedUnit.uid];
+      });
+      return;
+    }
+
+    // 2. If units are selected and clicking a visible alive building -> assign manual target
+    if (selectedUnitUids.length > 0) {
+      const targetBuilding = engine.buildings.find(
+        (b) =>
+          !b.destroyed &&
+          b.x === x &&
+          b.y === y &&
+          !(getBuildingDef(b.typeId)?.hiddenUntilTriggered && !b.triggered)
+      );
+      if (targetBuilding) {
+        engine.setManualTarget(selectedUnitUids, targetBuilding.uid);
+        notify(`Цель: ${getBuildingDef(targetBuilding.typeId)?.name ?? targetBuilding.typeId}`);
+        return;
+      }
+    }
+
+    // 3. Otherwise deploy on drop-zone
     if (!engine.deployUnit(selectedUnitId, x, y)) {
       if (!engine.isDropZone(x, y)) {
         notify('Высаживайте юнитов на красное внешнее кольцо');
@@ -447,6 +497,7 @@ export function App() {
         projectiles: engine?.projectiles ?? [],
         effects: engine?.effects ?? [],
         hoverCell,
+        selectedUnitUids: new Set(selectedUnitUids),
         showDropZone: !selectedAbilityId,
         abilityPreview: abilityDef ? { radius: abilityDef.radius, color: abilityDef.color } : null,
         timeSec,
@@ -1125,6 +1176,78 @@ export function App() {
                       </button>
                     );
                   })}
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between text-xs font-semibold text-white">
+                  <span>Управление отрядом ({selectedUnitUids.length})</span>
+                  <div className="flex gap-1">
+                    <button
+                      onClick={() => setMultiSelectMode((m) => !m)}
+                      className={`rounded px-2 py-0.5 text-[10px] font-bold transition ${
+                        multiSelectMode
+                          ? 'bg-cyan-500/25 text-cyan-300 border border-cyan-400/50'
+                          : 'bg-slate-800 text-slate-300 border border-slate-700'
+                      }`}
+                    >
+                      Группа
+                    </button>
+                    <button
+                      onClick={() => {
+                        engine.setManualTarget(selectedUnitUids, null);
+                        notify('Авто-выбор цели');
+                      }}
+                      disabled={selectedUnitUids.length === 0}
+                      className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-300 hover:bg-slate-700 disabled:opacity-40"
+                    >
+                      Авто
+                    </button>
+                  </div>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <button
+                    onClick={() => setSelectedUnitUids(engine.units.filter((u) => u.hp > 0).map((u) => u.uid))}
+                    className="rounded-lg border border-slate-700 bg-slate-950/70 px-2 py-1 text-[11px] font-semibold text-slate-200 hover:border-cyan-400/60"
+                  >
+                    Все ({engine.units.filter((u) => u.hp > 0).length})
+                  </button>
+                  {UNITS.map((u) => {
+                    const alive = engine.units.filter((su) => su.hp > 0 && su.typeId === u.id);
+                    return (
+                      <button
+                        key={u.id}
+                        disabled={alive.length === 0}
+                        onClick={() => setSelectedUnitUids(alive.map((su) => su.uid))}
+                        className="rounded-lg border border-slate-700 bg-slate-950/70 px-2 py-1 text-[11px] text-slate-300 hover:border-cyan-400/60 disabled:opacity-35"
+                      >
+                        {u.name.slice(0, 4)}. ({alive.length})
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-2 flex gap-1.5">
+                  {(['G1', 'G2'] as const).map((gKey) => (
+                    <div key={gKey} className="flex flex-1 overflow-hidden rounded-lg border border-slate-700 bg-slate-950/70">
+                      <button
+                        onClick={() => setSelectedUnitUids(unitGroups[gKey].filter((id) => engine.units.some((u) => u.uid === id && u.hp > 0)))}
+                        className="flex-1 px-2 py-1 text-[11px] font-bold text-cyan-300 hover:bg-slate-800"
+                      >
+                        {gKey} ({unitGroups[gKey].length})
+                      </button>
+                      <button
+                        onClick={() => {
+                          setUnitGroups((prev) => ({ ...prev, [gKey]: selectedUnitUids }));
+                          notify(`Сохранено в ${gKey}`);
+                        }}
+                        disabled={selectedUnitUids.length === 0}
+                        className="border-l border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-35"
+                        title={`Сохранить выделение в ${gKey}`}
+                      >
+                        +
+                      </button>
+                    </div>
+                  ))}
                 </div>
               </div>
 

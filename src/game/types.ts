@@ -148,6 +148,10 @@ export interface SimUnit {
   path: Array<{ x: number; y: number }>;
   repathTimer: number;
   pathGridVersion?: number;
+  manualTargetUid?: string | null;
+  facingAngle?: number;
+  state?: 'idle' | 'moving' | 'attacking' | 'stunned';
+  stuckTimer?: number;
 }
 
 export interface SimProjectile {

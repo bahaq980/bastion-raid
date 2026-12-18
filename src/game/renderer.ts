@@ -21,6 +21,7 @@ export interface RenderState {
   effects?: SimEffect[];
   hoverCell?: { x: number; y: number } | null;
   selectedUid?: string | null;
+  selectedUnitUids?: Set<string>;
   abilityPreview?: { radius: number; color: string } | null;
   showDropZone?: boolean;
   timeSec: number;
@@ -452,12 +453,47 @@ export function renderBoard(
 
   // Units
   if (state.units) {
+    const selPulse = 0.65 + 0.35 * Math.sin(state.timeSec * 6);
     for (const u of state.units) {
       if (u.hp <= 0) continue;
       const def = getUnitDef(u.typeId);
       if (!def) continue;
       const cx = (u.x + 0.5) * cellSize;
       const cy = (u.y + 0.5) * cellSize;
+      const isSelectedUnit = state.selectedUnitUids?.has(u.uid) ?? false;
+
+      // Dashed line + crosshair to manualTargetUid
+      if (isSelectedUnit && u.manualTargetUid) {
+        const tgt = aliveBuildings.find((b) => b.uid === u.manualTargetUid);
+        if (tgt) {
+          const tx = (tgt.x + 0.5) * cellSize;
+          const ty = (tgt.y + 0.5) * cellSize;
+          ctx.save();
+          ctx.strokeStyle = 'rgba(34, 211, 238, 0.75)';
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(tx, ty);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.arc(tx, ty, cellSize * 0.28, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Selection ring
+      if (isSelectedUnit) {
+        ctx.save();
+        ctx.strokeStyle = `rgba(34, 211, 238, ${selPulse})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, cellSize * 0.34, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       ctx.save();
       if (u.smokeTimer > 0) ctx.globalAlpha = 0.5;
@@ -491,41 +527,50 @@ export function renderBoard(
         ctx.arc(cx, cy, cellSize * 0.12, 0, Math.PI * 2);
         ctx.fill();
       } else if (u.typeId === 'tank') {
-        // Dual treads + hull + turret
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(u.facingAngle ?? 0);
         const w = cellSize * 0.56;
         const h = cellSize * 0.44;
         ctx.fillStyle = '#1e293b';
-        ctx.fillRect(cx - w / 2, cy - h / 2 - 2, w, 5);
-        ctx.fillRect(cx - w / 2, cy + h / 2 - 3, w, 5);
+        ctx.fillRect(-w / 2, -h / 2 - 2, w, 5);
+        ctx.fillRect(-w / 2, h / 2 - 3, w, 5);
         ctx.fillStyle = '#3b82f6';
         ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = 1.5;
-        ctx.fillRect(cx - w * 0.4, cy - h * 0.35, w * 0.8, h * 0.7);
-        ctx.strokeRect(cx - w * 0.4, cy - h * 0.35, w * 0.8, h * 0.7);
+        ctx.fillRect(-w * 0.4, -h * 0.35, w * 0.8, h * 0.7);
+        ctx.strokeRect(-w * 0.4, -h * 0.35, w * 0.8, h * 0.7);
         ctx.fillStyle = '#93c5fd';
-        ctx.fillRect(cx, cy - 2, w * 0.45, 4);
+        ctx.fillRect(0, -2, w * 0.45, 4);
+        ctx.restore();
       } else if (u.typeId === 'sapper') {
-        // Figure with bright orange explosive pack
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(u.facingAngle ?? 0);
         ctx.fillStyle = '#fbbf24';
         ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.arc(cx, cy, cellSize * 0.2, 0, Math.PI * 2);
+        ctx.arc(0, 0, cellSize * 0.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#f97316';
-        ctx.fillRect(cx - cellSize * 0.24, cy - cellSize * 0.12, cellSize * 0.14, cellSize * 0.24);
+        ctx.fillRect(-cellSize * 0.24, -cellSize * 0.12, cellSize * 0.14, cellSize * 0.24);
+        ctx.restore();
       } else {
-        // Trooper: visor + short rifle
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(u.facingAngle ?? 0);
         ctx.fillStyle = '#38bdf8';
         ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.arc(cx, cy, cellSize * 0.19, 0, Math.PI * 2);
+        ctx.arc(0, 0, cellSize * 0.19, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#e0f2fe';
-        ctx.fillRect(cx + 2, cy - 2, cellSize * 0.18, 3);
+        ctx.fillRect(2, -2, cellSize * 0.18, 3);
+        ctx.restore();
       }
 
       // Stunned rotating blue spark ring
