@@ -16,6 +16,10 @@ import {
   Home,
   Share2,
   Shuffle,
+  Star,
+  Map as MapIcon,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { EntityIcon } from './components/EntityIcon';
 import { GameCanvas } from './components/GameCanvas';
@@ -38,7 +42,20 @@ import {
 import type { RenderState } from './game/renderer';
 import { sound } from './game/sound';
 import { createDefaultProfile, storage } from './game/storage';
-import { generateRandomBase, loadRaidLevel, saveRaidLevel } from './game/raidGenerator';
+import {
+  DIFFICULTY_LABELS,
+  generateRandomBase,
+  getHighestUnlockedLevel,
+  loadRaidDifficulty,
+  loadRaidLevel,
+  loadRaidProgress,
+  recordRaidLevelWin,
+  saveRaidDifficulty,
+  saveRaidLevel,
+  type GeneratedRaidBase,
+  type RaidDifficultyChoice,
+  type RaidProgressMap,
+} from './game/raidGenerator';
 import { buildShareUrl, decodeBaseCode, encodeBaseCode } from './game/shareCode';
 import { TUTORIAL_BOT } from './game/tutorialLevel';
 import {
@@ -91,7 +108,12 @@ export function App() {
 
   // Scout & Raid state
   const [raidLevel, setRaidLevel] = useState<number>(() => loadRaidLevel());
-  const [randomBot, setRandomBot] = useState<BotBase>(() => generateRandomBase(loadRaidLevel()));
+  const [raidDifficulty, setRaidDifficulty] = useState<RaidDifficultyChoice>(() => loadRaidDifficulty());
+  const [raidProgress, setRaidProgress] = useState<RaidProgressMap>(() => loadRaidProgress());
+  const [showLevelMap, setShowLevelMap] = useState(false);
+  const [randomBot, setRandomBot] = useState<GeneratedRaidBase>(() =>
+    generateRandomBase(loadRaidLevel(), { difficulty: loadRaidDifficulty() })
+  );
   const [selectedBot, setSelectedBot] = useState<BotBase>(() => randomBot);
   const [scoutTimer, setScoutTimer] = useState(FEATURE_FLAGS.scoutDurationSec);
   const [selectedUnitId, setSelectedUnitId] = useState<string>(UNITS[0].id);
@@ -139,22 +161,49 @@ export function App() {
     setTimeout(() => setStatusMsg((prev) => (prev === msg ? null : prev)), 2600);
   }, []);
 
-  const openRandomScout = useCallback((targetLevel?: number) => {
-    const lvl = targetLevel ?? raidLevel;
-    const generated = generateRandomBase(lvl);
-    setIsPracticeRaid(false);
-    setRandomBot(generated);
-    setSelectedBot(generated);
-    setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
-    setMode('scout');
-  }, [raidLevel]);
+  const openRandomScout = useCallback(
+    (targetLevel?: number, diffOverride?: RaidDifficultyChoice) => {
+      const lvl = targetLevel ?? raidLevel;
+      const diff = diffOverride ?? raidDifficulty;
+      const generated = generateRandomBase(lvl, {
+        difficulty: diff,
+        excludeTemplateId: randomBot.templateId,
+      });
+      setIsPracticeRaid(false);
+      setRaidLevel(lvl);
+      saveRaidLevel(lvl);
+      setRandomBot(generated);
+      setSelectedBot(generated);
+      setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
+      setMode('scout');
+    },
+    [raidLevel, raidDifficulty, randomBot.templateId]
+  );
 
   const rerollRandomBot = useCallback(() => {
-    const generated = generateRandomBase(raidLevel);
+    const generated = generateRandomBase(raidLevel, {
+      difficulty: raidDifficulty,
+      excludeTemplateId: randomBot.templateId,
+    });
     setRandomBot(generated);
     setSelectedBot(generated);
     setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
-  }, [raidLevel]);
+  }, [raidLevel, raidDifficulty, randomBot.templateId]);
+
+  const changeRaidDifficulty = useCallback(
+    (choice: RaidDifficultyChoice) => {
+      setRaidDifficulty(choice);
+      saveRaidDifficulty(choice);
+      const generated = generateRandomBase(raidLevel, {
+        difficulty: choice,
+        excludeTemplateId: randomBot.templateId,
+      });
+      setRandomBot(generated);
+      setSelectedBot(generated);
+      setScoutTimer(FEATURE_FLAGS.scoutDurationSec);
+    },
+    [raidLevel, randomBot.templateId]
+  );
 
   const powerGrid = useMemo(() => computePowerGrid(profile.base.buildings), [profile.base.buildings]);
 
@@ -245,10 +294,19 @@ export function App() {
             : rawRes;
           setBattleResult(res);
           if (!isPracticeRaid && selectedBot.id.startsWith('random_lvl_') && res.stars >= 1) {
-            const nextLevel = raidLevel + 1;
-            setRaidLevel(nextLevel);
-            saveRaidLevel(nextLevel);
-            notify(`Уровень пройден! Открыт уровень ${nextLevel}`);
+            const playedDiff =
+              'raidDifficulty' in selectedBot
+                ? (selectedBot as GeneratedRaidBase).raidDifficulty
+                : randomBot.raidDifficulty;
+            const winStars = Math.min(3, Math.max(1, res.stars)) as 1 | 2 | 3;
+            setRaidProgress((prev) => {
+              const updated = recordRaidLevelWin(prev, raidLevel, winStars, playedDiff);
+              const highest = getHighestUnlockedLevel(updated, raidLevel + 1);
+              setRaidLevel(highest);
+              saveRaidLevel(highest);
+              return updated;
+            });
+            notify(`Уровень ${raidLevel} пройден (${winStars}★)!`);
           }
           setProfile((prev) => {
             const updated: PlayerProfile = {
@@ -1029,19 +1087,37 @@ export function App() {
                 <h3 className="font-bold text-white">Рейд · Уровень {raidLevel}</h3>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                    randomBot.difficulty === 'easy'
+                    randomBot.raidDifficulty === 'easy'
                       ? 'bg-emerald-500/15 text-emerald-300'
-                      : randomBot.difficulty === 'medium'
+                      : randomBot.raidDifficulty === 'medium'
                       ? 'bg-amber-500/15 text-amber-300'
-                      : 'bg-rose-500/15 text-rose-300'
+                      : randomBot.raidDifficulty === 'hard'
+                      ? 'bg-rose-500/15 text-rose-300'
+                      : 'bg-purple-500/20 text-purple-300'
                   }`}
                 >
-                  {randomBot.difficulty === 'easy'
-                    ? 'Лёгкий'
-                    : randomBot.difficulty === 'medium'
-                    ? 'Средний'
-                    : 'Сложный'}
+                  {DIFFICULTY_LABELS[randomBot.raidDifficulty]}
                 </span>
+              </div>
+
+              <div className="flex flex-wrap gap-1">
+                {(['auto', 'easy', 'medium', 'hard', 'expert'] as RaidDifficultyChoice[]).map((choice) => {
+                  const active = raidDifficulty === choice;
+                  const label = choice === 'auto' ? 'Авто' : DIFFICULTY_LABELS[choice];
+                  return (
+                    <button
+                      key={choice}
+                      onClick={() => changeRaidDifficulty(choice)}
+                      className={`rounded-md border px-2 py-1 text-[10px] font-bold transition ${
+                        active
+                          ? 'border-amber-400 bg-amber-500/20 text-amber-300'
+                          : 'border-slate-700/80 bg-slate-950/70 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
               </div>
 
               <button
@@ -1071,6 +1147,68 @@ export function App() {
                 <Shuffle className="h-3.5 w-3.5 text-amber-400" />
                 Другая случайная база
               </button>
+
+              <div className="rounded-lg border border-slate-800 bg-slate-950/60">
+                <button
+                  onClick={() => setShowLevelMap((v) => !v)}
+                  className="flex w-full items-center justify-between px-2.5 py-2 text-xs font-semibold text-slate-200 hover:text-white"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <MapIcon className="h-3.5 w-3.5 text-sky-400" />
+                    Карта уровней
+                  </span>
+                  {showLevelMap ? (
+                    <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                  )}
+                </button>
+                {showLevelMap && (() => {
+                  const highestUnlocked = getHighestUnlockedLevel(raidProgress, raidLevel);
+                  const maxNode = Math.max(12, highestUnlocked + 2);
+                  const nodes = Array.from({ length: maxNode }, (_, idx) => idx + 1);
+                  return (
+                    <div className="grid grid-cols-4 gap-1.5 border-t border-slate-800/80 p-2">
+                      {nodes.map((lvl) => {
+                        const entry = raidProgress[lvl];
+                        const isCompleted = !!entry && entry.stars >= 1;
+                        const isCurrent = lvl === raidLevel;
+                        const isUnlocked = lvl <= highestUnlocked;
+                        return (
+                          <button
+                            key={lvl}
+                            disabled={!isUnlocked}
+                            onClick={() => openRandomScout(lvl)}
+                            className={`flex flex-col items-center justify-center rounded-lg border py-1.5 text-[11px] transition disabled:opacity-35 ${
+                              isCurrent
+                                ? 'border-amber-400 bg-amber-500/20 text-white ring-1 ring-amber-400/60'
+                                : isCompleted
+                                ? 'border-emerald-500/40 bg-emerald-950/40 text-emerald-200 hover:border-emerald-400'
+                                : isUnlocked
+                                ? 'border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500'
+                                : 'border-slate-800/80 bg-slate-950 text-slate-500'
+                            }`}
+                          >
+                            <span className="font-bold leading-none">{lvl}</span>
+                            <div className="mt-1 flex items-center gap-0.5">
+                              {[1, 2, 3].map((s) => (
+                                <Star
+                                  key={s}
+                                  className={`h-2.5 w-2.5 ${
+                                    isCompleted && entry.stars >= s
+                                      ? 'fill-amber-400 text-amber-400'
+                                      : 'text-slate-600'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
 
               <div className="border-t border-slate-800 pt-2.5">
                 <div className="mb-1.5 text-[11px] font-medium text-slate-400">Классические базы</div>

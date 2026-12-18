@@ -1,4 +1,5 @@
 import { computePowerGrid } from './powerGrid';
+import { RAID_TEMPLATES, type RaidDifficulty, type RaidTemplate } from './raidTemplates';
 import {
   CURRENT_SCHEMA_VERSION,
   GRID_SIZE,
@@ -6,7 +7,49 @@ import {
   type PlacedBuilding,
 } from './types';
 
+export type { RaidDifficulty } from './raidTemplates';
+export type RaidDifficultyChoice = 'auto' | RaidDifficulty;
+
+export interface RaidLevelProgress {
+  stars: 1 | 2 | 3;
+  difficulty: RaidDifficulty;
+}
+
+export type RaidProgressMap = Record<number, RaidLevelProgress>;
+
+export interface GeneratedRaidBase extends BotBase {
+  templateId: string;
+  raidDifficulty: RaidDifficulty;
+}
+
 export const RAID_LEVEL_KEY = 'bastion_raid_level';
+export const RAID_DIFFICULTY_KEY = 'bastion_raid_difficulty';
+export const RAID_PROGRESS_KEY = 'bastion_raid_progress';
+
+export const DIFFICULTY_MULTIPLIERS: Record<RaidDifficulty, number> = {
+  easy: 1.0,
+  medium: 1.35,
+  hard: 1.75,
+  expert: 2.25,
+};
+
+export const DIFFICULTY_LABELS: Record<RaidDifficulty, string> = {
+  easy: 'Лёгкий',
+  medium: 'Средний',
+  hard: 'Сложный',
+  expert: 'Эксперт',
+};
+
+const SYMBOL_TO_TYPE: Record<string, string> = {
+  '#': 'wall',
+  C: 'core',
+  R: 'relay',
+  T: 'turret',
+  M: 'mortar',
+  L: 'laser',
+  S: 'storage',
+  E: 'mine',
+};
 
 const NAME_PREFIXES = [
   'Аванпост',
@@ -19,41 +62,28 @@ const NAME_PREFIXES = [
   'Узел',
 ];
 
-const NAME_SUFFIXES = [
-  'Альфа',
-  'Омега',
-  'Север',
-  'Вектор',
-  'Титан',
-  'Импульс',
-  'Искра',
-  'Кварц',
-  'Орион',
-  'Базальт',
-];
-
-interface Point {
-  x: number;
-  y: number;
+function randInt(min: number, max: number): number {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
 }
 
 function pick<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
-function key(x: number, y: number): string {
-  return `${x},${y}`;
-}
-
-function inInnerGrid(x: number, y: number): boolean {
-  return x >= 1 && x <= GRID_SIZE - 2 && y >= 1 && y <= GRID_SIZE - 2;
+export function resolveDifficulty(level: number, choice: RaidDifficultyChoice): RaidDifficulty {
+  if (choice !== 'auto') return choice;
+  const safe = Math.max(1, Math.floor(level));
+  if (safe <= 2) return 'easy';
+  if (safe <= 5) return 'medium';
+  if (safe <= 8) return 'hard';
+  return 'expert';
 }
 
 export function loadRaidLevel(): number {
   try {
     const raw = localStorage.getItem(RAID_LEVEL_KEY);
-    const n = Number(raw);
-    return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
+    const parsed = raw ? parseInt(raw, 10) : 1;
+    return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
   } catch {
     return 1;
   }
@@ -67,254 +97,226 @@ export function saveRaidLevel(level: number): void {
   }
 }
 
-function rotateCoord(p: Point, rot: 0 | 1 | 2 | 3, mirrorX: boolean): Point {
-  const cx = (GRID_SIZE - 1) / 2;
-  const cy = (GRID_SIZE - 1) / 2;
-  let dx = p.x - cx;
-  let dy = p.y - cy;
-  if (mirrorX) dx = -dx;
-
-  let rx = dx;
-  let ry = dy;
-  if (rot === 1) {
-    rx = -dy;
-    ry = dx;
-  } else if (rot === 2) {
-    rx = -dx;
-    ry = -dy;
-  } else if (rot === 3) {
-    rx = dy;
-    ry = -dx;
+export function loadRaidDifficulty(): RaidDifficultyChoice {
+  try {
+    const raw = localStorage.getItem(RAID_DIFFICULTY_KEY);
+    if (raw === 'auto' || raw === 'easy' || raw === 'medium' || raw === 'hard' || raw === 'expert') {
+      return raw;
+    }
+    return 'auto';
+  } catch {
+    return 'auto';
   }
-  return { x: Math.round(cx + rx), y: Math.round(cy + ry) };
 }
 
-function buildRectWalls(x1: number, y1: number, x2: number, y2: number, openings: Point[] = []): Point[] {
-  const openSet = new Set(openings.map((o) => key(o.x, o.y)));
-  const pts: Point[] = [];
-  for (let x = x1; x <= x2; x++) {
-    for (let y = y1; y <= y2; y++) {
-      if (x === x1 || x === x2 || y === y1 || y === y2) {
-        if (!openSet.has(key(x, y))) {
-          pts.push({ x, y });
-        }
-      }
+export function saveRaidDifficulty(choice: RaidDifficultyChoice): void {
+  try {
+    localStorage.setItem(RAID_DIFFICULTY_KEY, choice);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadRaidProgress(): RaidProgressMap {
+  try {
+    const raw = localStorage.getItem(RAID_PROGRESS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object') return {};
+    return parsed as RaidProgressMap;
+  } catch {
+    return {};
+  }
+}
+
+export function saveRaidProgress(progress: RaidProgressMap): void {
+  try {
+    localStorage.setItem(RAID_PROGRESS_KEY, JSON.stringify(progress));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function recordRaidLevelWin(
+  progress: RaidProgressMap,
+  level: number,
+  stars: 1 | 2 | 3,
+  difficulty: RaidDifficulty
+): RaidProgressMap {
+  const prev = progress[level];
+  const bestStars = prev && prev.stars > stars ? prev.stars : stars;
+  const bestDifficulty = prev && prev.stars > stars ? prev.difficulty : difficulty;
+  const next: RaidProgressMap = {
+    ...progress,
+    [level]: { stars: bestStars, difficulty: bestDifficulty },
+  };
+  saveRaidProgress(next);
+  return next;
+}
+
+export function getHighestUnlockedLevel(progress: RaidProgressMap, fallbackLevel = 1): number {
+  let maxCompleted = 0;
+  for (const [lvlStr, entry] of Object.entries(progress)) {
+    const lvl = parseInt(lvlStr, 10);
+    if (Number.isFinite(lvl) && entry && entry.stars >= 1 && lvl > maxCompleted) {
+      maxCompleted = lvl;
     }
   }
-  return pts;
+  return Math.max(fallbackLevel, maxCompleted + 1);
 }
 
-function buildRoomWalls(cx: number, cy: number, halfW: number, halfH: number, openings: Point[] = []): Point[] {
-  return buildRectWalls(cx - halfW, cy - halfH, cx + halfW, cy + halfH, openings);
+/** Applies one of the 8 symmetries of a 10x10 square (4 rotations x optional mirror). */
+function transformCoord(x: number, y: number, rotation: number, flipX: boolean): { x: number; y: number } {
+  const size = GRID_SIZE - 2; // 10
+  let tx = flipX ? size - 1 - x : x;
+  let ty = y;
+
+  for (let r = 0; r < rotation; r++) {
+    const nx = size - 1 - ty;
+    const ny = tx;
+    tx = nx;
+    ty = ny;
+  }
+  return { x: tx, y: ty };
 }
 
-function pruneIsolatedWalls(buildings: PlacedBuilding[]): PlacedBuilding[] {
-  const walls = buildings.filter((b) => b.typeId === 'wall');
-  const wallKeys = new Set(walls.map((w) => key(w.x, w.y)));
+function buildFromTemplate(
+  template: RaidTemplate,
+  level: number,
+  difficulty: RaidDifficulty
+): PlacedBuilding[] {
+  const rotation = randInt(0, 3);
+  const flipX = Math.random() < 0.5;
 
-  return buildings.filter((b) => {
-    if (b.typeId !== 'wall') return true;
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dy = -1; dy <= 1; dy++) {
-        if (dx === 0 && dy === 0) continue;
-        if (wallKeys.has(key(b.x + dx, b.y + dy))) return true;
-      }
+  const raw: Array<{ typeId: string; x: number; y: number }> = [];
+  for (let row = 0; row < template.rows.length; row++) {
+    const line = template.rows[row];
+    for (let col = 0; col < line.length; col++) {
+      const ch = line[col];
+      const typeId = SYMBOL_TO_TYPE[ch];
+      if (!typeId) continue;
+      const t = transformCoord(col, row, rotation, flipX);
+      raw.push({ typeId, x: t.x, y: t.y });
     }
-    return false;
-  });
-}
+  }
 
-function validateBaseLayout(buildings: PlacedBuilding[], level: number): boolean {
+  // Safe shift (±1) only if the entire layout stays strictly inside 0..9 (inner grid 1..10)
+  const size = GRID_SIZE - 2;
+  let minX = size;
+  let maxX = 0;
+  let minY = size;
+  let maxY = 0;
+  for (const item of raw) {
+    if (item.x < minX) minX = item.x;
+    if (item.x > maxX) maxX = item.x;
+    if (item.y < minY) minY = item.y;
+    if (item.y > maxY) maxY = item.y;
+  }
+
+  const dxOptions = [0];
+  if (minX >= 1) dxOptions.push(-1);
+  if (maxX <= size - 2) dxOptions.push(1);
+  const dyOptions = [0];
+  if (minY >= 1) dyOptions.push(-1);
+  if (maxY <= size - 2) dyOptions.push(1);
+
+  const shiftX = pick(dxOptions);
+  const shiftY = pick(dyOptions);
+
+  // Level scaling based on level number + difficulty
+  const diffOffset =
+    difficulty === 'easy' ? 0 : difficulty === 'medium' ? 1 : difficulty === 'hard' ? 2 : 3;
+  const effScore = level + diffOffset * 2;
+  const turretMaxLvl = effScore >= 10 ? 3 : effScore >= 5 ? 2 : 1;
+  const wallLvl = effScore >= 9 ? 3 : effScore >= 4 ? 2 : 1;
+  const coreLvl = effScore >= 8 ? 3 : effScore >= 3 ? 2 : 1;
+  const relayLvl = effScore >= 7 ? 2 : 1;
+
+  let uidCounter = 1;
   const occupied = new Set<string>();
-  let core: PlacedBuilding | null = null;
-  let coreCount = 0;
-
-  for (const b of buildings) {
-    if (!inInnerGrid(b.x, b.y)) return false;
-    const k = key(b.x, b.y);
-    if (occupied.has(k)) return false;
-    occupied.add(k);
-    if (b.typeId === 'core') {
-      core = b;
-      coreCount++;
-    }
-  }
-
-  if (coreCount !== 1 || !core) return false;
-  if (core.x < 2 || core.x > GRID_SIZE - 3 || core.y < 2 || core.y > GRID_SIZE - 3) return false;
-
-  const grid = computePowerGrid(buildings);
-  if (grid.unpoweredTurretUids.size > 0) return false;
-
-  if (level >= 3) {
-    const wallKeys = new Set(buildings.filter((b) => b.typeId === 'wall').map((w) => key(w.x, w.y)));
-    const dirs = [
-      { dx: 1, dy: 0 },
-      { dx: -1, dy: 0 },
-      { dx: 0, dy: 1 },
-      { dx: 0, dy: -1 },
-    ];
-    let coveredDirs = 0;
-    for (const d of dirs) {
-      let hasWall = false;
-      for (let step = 1; step <= 3; step++) {
-        if (wallKeys.has(key(core.x + d.dx * step, core.y + d.dy * step))) {
-          hasWall = true;
-          break;
-        }
-      }
-      if (hasWall) coveredDirs++;
-    }
-    const minDirs = level >= 5 ? 4 : 3;
-    if (coveredDirs < minDirs) return false;
-  }
-
-  return true;
-}
-
-function buildArchetype(level: number, rot: 0 | 1 | 2 | 3, mirrorX: boolean): PlacedBuilding[] {
   const buildings: PlacedBuilding[] = [];
-  const occupied = new Set<string>();
-  let uidCounter = 0;
 
-  const place = (typeId: string, rawX: number, rawY: number, bLevel: number) => {
-    const p = rotateCoord({ x: rawX, y: rawY }, rot, mirrorX);
-    if (!inInnerGrid(p.x, p.y)) return;
-    const k = key(p.x, p.y);
-    if (occupied.has(k)) return;
+  for (const item of raw) {
+    const gx = item.x + shiftX + 1;
+    const gy = item.y + shiftY + 1;
+    if (gx < 1 || gx > GRID_SIZE - 2 || gy < 1 || gy > GRID_SIZE - 2) continue;
+    const k = `${gx},${gy}`;
+    if (occupied.has(k)) continue;
     occupied.add(k);
-    uidCounter += 1;
+
+    let bLevel = 1;
+    if (item.typeId === 'core') bLevel = coreLvl;
+    else if (item.typeId === 'relay') bLevel = relayLvl;
+    else if (item.typeId === 'wall') bLevel = wallLvl;
+    else if (item.typeId === 'storage') bLevel = effScore >= 6 ? 2 : 1;
+    else if (item.typeId === 'mine') bLevel = effScore >= 8 ? 2 : 1;
+    else if (item.typeId === 'turret' || item.typeId === 'mortar' || item.typeId === 'laser') {
+      bLevel =
+        turretMaxLvl > 1 && Math.random() < 0.55
+          ? turretMaxLvl
+          : Math.max(1, turretMaxLvl - 1);
+    }
+
     buildings.push({
-      uid: `rg_${uidCounter}`,
-      typeId,
-      x: p.x,
-      y: p.y,
+      uid: `gen_${level}_${uidCounter++}`,
+      typeId: item.typeId,
+      x: gx,
+      y: gy,
       level: Math.max(1, Math.min(3, bLevel)),
     });
-  };
-
-  const bLvl = level >= 7 ? 3 : level >= 4 ? 2 : 1;
-  const wallLvl = level >= 6 ? 2 : 1;
-
-  if (level <= 2) {
-    // Archetype 1: Outpost (U-shaped bastion around core, 1 relay, 2-3 turrets)
-    const walls = buildRoomWalls(5, 5, 2, 2, [
-      { x: 5, y: 7 },
-      { x: 4, y: 7 },
-      { x: 6, y: 7 },
-    ]);
-    for (const w of walls) place('wall', w.x, w.y, wallLvl);
-
-    place('core', 5, 5, bLvl);
-    place('relay', 5, 4, bLvl);
-    place('turret', 4, 4, bLvl);
-    place('turret', 6, 4, bLvl);
-    if (level === 2) place('turret', 5, 6, 1);
-    place('storage', 6, 6, 1);
-    if (level === 2) place('mine', 5, 8, 1);
-  } else if (level <= 4) {
-    // Archetype 2: Citadel (closed 5x5 box around core, 1-2 relays, mortar + turrets)
-    const walls = buildRoomWalls(5, 5, 2, 2);
-    for (const w of walls) place('wall', w.x, w.y, wallLvl);
-
-    place('core', 5, 5, bLvl);
-    place('relay', 4, 5, bLvl);
-    if (level === 4) place('relay', 6, 5, bLvl);
-    place('mortar', 5, 4, bLvl);
-    place('turret', 4, 4, bLvl);
-    place('turret', 6, 4, bLvl);
-    if (level === 4) place('turret', 6, 6, bLvl);
-    place('storage', 2, 5, 1);
-    place('storage', 8, 5, 1);
-    place('mine', 5, 8, 1);
-  } else if (level <= 6) {
-    // Archetype 3: Double Compartment / Cross (core in inner chamber, relay in walled pocket)
-    const outerWalls = buildRectWalls(2, 2, 8, 8, [
-      { x: 5, y: 2 },
-      { x: 5, y: 8 },
-    ]);
-    const innerWalls = buildRoomWalls(5, 5, 1, 1, [{ x: 6, y: 5 }]);
-    for (const w of [...outerWalls, ...innerWalls]) place('wall', w.x, w.y, wallLvl);
-    // Pocket divider around relay
-    place('wall', 7, 4, wallLvl);
-    place('wall', 7, 6, wallLvl);
-
-    place('core', 5, 5, bLvl);
-    place('relay', 7, 5, bLvl);
-    place('relay', 3, 5, bLvl);
-    place('mortar', 4, 3, bLvl);
-    place('laser', 6, 3, bLvl);
-    place('turret', 3, 7, bLvl);
-    place('turret', 7, 7, bLvl);
-    place('storage', 3, 3, 1);
-    place('storage', 7, 3, 1);
-    place('mine', 5, 2, 1);
-    place('mine', 5, 8, 1);
-  } else {
-    // Archetype 4: Fortress / Labyrinth (2 wall layers, 3 relays with redundant power, full defense mix)
-    const outerWalls = buildRectWalls(2, 2, 9, 9, [
-      { x: 2, y: 5 },
-      { x: 9, y: 6 },
-    ]);
-    const innerWalls = buildRoomWalls(5, 5, 2, 2);
-    for (const w of [...outerWalls, ...innerWalls]) place('wall', w.x, w.y, wallLvl);
-
-    place('core', 5, 5, bLvl);
-    place('relay', 4, 5, bLvl);
-    place('relay', 7, 5, bLvl);
-    place('relay', 5, 7, bLvl);
-
-    place('laser', 5, 4, bLvl);
-    place('laser', 6, 6, bLvl);
-    place('mortar', 4, 6, bLvl);
-    place('mortar', 6, 4, bLvl);
-    place('turret', 3, 3, bLvl);
-    place('turret', 8, 3, bLvl);
-    place('turret', 8, 8, bLvl);
-
-    place('storage', 3, 8, 2);
-    place('storage', 8, 5, 2);
-    place('mine', 2, 5, 2);
-    place('mine', 9, 6, 2);
-    place('mine', 5, 1, 2);
   }
 
-  return pruneIsolatedWalls(buildings);
+  return buildings;
 }
 
-export function generateRandomBase(level: number): BotBase {
+export interface GenerateBaseOptions {
+  difficulty?: RaidDifficultyChoice;
+  excludeTemplateId?: string;
+}
+
+/**
+ * Generates a varied tactical enemy base from 24 handcrafted templates (6 per difficulty)
+ * with 8 square symmetries and safe ±1 shifting.
+ */
+export function generateRandomBase(
+  level: number,
+  options: GenerateBaseOptions = {}
+): GeneratedRaidBase {
   const safeLevel = Math.max(1, Math.floor(level));
-  const difficulty: BotBase['difficulty'] =
-    safeLevel <= 2 ? 'easy' : safeLevel <= 5 ? 'medium' : 'hard';
+  const raidDifficulty = resolveDifficulty(safeLevel, options.difficulty ?? 'auto');
+  const pool = RAID_TEMPLATES.filter((t) => t.difficulty === raidDifficulty);
+  const filtered =
+    options.excludeTemplateId && pool.length > 1
+      ? pool.filter((t) => t.id !== options.excludeTemplateId)
+      : pool;
+  const chosen = pick(filtered.length > 0 ? filtered : pool);
 
-  let chosen: PlacedBuilding[] | null = null;
-  for (let attempt = 0; attempt < 10; attempt++) {
-    const rot = (attempt % 4) as 0 | 1 | 2 | 3;
-    const mirror = Math.random() < 0.5;
-    const candidate = buildArchetype(safeLevel, rot, mirror);
-    if (validateBaseLayout(candidate, safeLevel)) {
-      chosen = candidate;
-      break;
-    }
-  }
+  const buildings = buildFromTemplate(chosen, safeLevel, raidDifficulty);
 
-  if (!chosen) {
-    chosen = buildArchetype(safeLevel, 0, false);
-  }
+  // Safety check: ensure every turret is powered by core or an active relay
+  const grid = computePowerGrid(buildings);
+  const cleaned = buildings.filter((b) => !grid.unpoweredTurretUids.has(b.uid));
 
-  const name = `${pick(NAME_PREFIXES)} «${pick(NAME_SUFFIXES)}» · Ур. ${safeLevel}`;
-  const trophies = 80 + safeLevel * 45;
-  const rewardAlloy = 140 + safeLevel * 45;
-  const rewardCrystal = 25 + safeLevel * 12;
+  const mult = DIFFICULTY_MULTIPLIERS[raidDifficulty];
+  const baseBotDifficulty: BotBase['difficulty'] =
+    raidDifficulty === 'expert' ? 'hard' : raidDifficulty;
+
+  const trophies = Math.round((80 + safeLevel * 40) * mult);
+  const rewardAlloy = Math.round((140 + safeLevel * 42) * mult);
+  const rewardCrystal = Math.round((25 + safeLevel * 11) * mult);
+
+  const name = `${pick(NAME_PREFIXES)} «${chosen.name}» · Ур. ${safeLevel}`;
 
   return {
     id: `random_lvl_${safeLevel}_${Date.now()}`,
+    templateId: chosen.id,
+    raidDifficulty,
     name,
-    difficulty,
+    difficulty: baseBotDifficulty,
     trophies,
     rewardAlloy,
     rewardCrystal,
     schemaVersion: CURRENT_SCHEMA_VERSION,
-    buildings: chosen,
+    buildings: cleaned,
   };
 }
