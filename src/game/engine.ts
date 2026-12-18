@@ -526,8 +526,31 @@ export class BattleEngine {
         }
       }
 
-      // If no open generator is right there, help tanks/allies break the same wall
-      const allyWall = this.findAllyFocusedWall(u, 6.5);
+      // If no open generator is right there, exploit a freshly opened breach against nearby open turrets/storage
+      const localTargets = candidates.filter(
+        (b) =>
+          (b.typeId === 'turret' ||
+            b.typeId === 'mortar' ||
+            b.typeId === 'laser' ||
+            b.typeId === 'storage') &&
+          Math.hypot(b.x - u.x, b.y - u.y) <= 3.8
+      );
+      const nearestLocal = this.findNearestFromList(u.x, u.y, localTargets);
+      if (nearestLocal) {
+        const localPath = findPath(
+          { x: u.x, y: u.y },
+          { x: nearestLocal.x, y: nearestLocal.y },
+          blockedSet,
+          false
+        );
+        const localDist = Math.hypot(nearestLocal.x - u.x, nearestLocal.y - u.y);
+        if (localPath && localPath.length <= localDist + 3) {
+          return nearestLocal;
+        }
+      }
+
+      // Only assist tanks/allies breaking a wall on the SAME flank (not across the whole map)
+      const allyWall = this.findAllyFocusedWall(u, 3.8);
       if (allyWall) return allyWall;
 
       const preferred = candidates.filter((b) => b.typeId === 'wall' || b.typeId === 'relay');
@@ -549,7 +572,7 @@ export class BattleEngine {
         const path = findPath({ x: u.x, y: u.y }, { x: nearestNonWall.x, y: nearestNonWall.y }, blockedSet, false);
         if (path) return nearestNonWall;
       }
-      const allyWall = this.findAllyFocusedWall(u, 4.5);
+      const allyWall = this.findAllyFocusedWall(u, 3.8);
       if (allyWall) return allyWall;
     }
 
@@ -807,6 +830,13 @@ export class BattleEngine {
       this.callbacks?.onScreenShake?.(b.typeId === 'core' ? 8 : 3);
       if (b.typeId === 'wall') {
         this.gridVersion += 1;
+        for (const u of this.units) {
+          if (u.hp > 0 && u.targetUid === b.uid) {
+            u.targetUid = null;
+            u.path = [];
+            u.repathTimer = 0;
+          }
+        }
       }
       if (b.typeId === 'relay' || b.typeId === 'core') {
         this.gridVersion += 1;

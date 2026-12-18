@@ -162,9 +162,29 @@ export function App() {
   useEffect(() => {
     if (mode !== 'raid') return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'Escape') {
         setSelectedUnitUids([]);
         setSelectedAbilityId(null);
+      } else if (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4') {
+        const u = UNITS[Number(e.key) - 1];
+        if (u) {
+          setSelectedUnitId(u.id);
+          setSelectedAbilityId(null);
+        }
+      } else if (e.key.toLowerCase() === 'q') {
+        const emp = ABILITIES[0];
+        if (emp && (engineRef.current?.abilityCharges[emp.id] ?? 0) > 0) {
+          setSelectedAbilityId((prev) => (prev === emp.id ? null : emp.id));
+        }
+      } else if (e.key.toLowerCase() === 'e') {
+        const smoke = ABILITIES[1];
+        if (smoke && (engineRef.current?.abilityCharges[smoke.id] ?? 0) > 0) {
+          setSelectedAbilityId((prev) => (prev === smoke.id ? null : smoke.id));
+        }
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        setSpeedMultiplier((s) => (s === 1 ? 2 : 1));
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -921,45 +941,6 @@ export function App() {
               }}
               onCellHover={setHoverCell}
             />
-            {hoverCell && (() => {
-              const list =
-                mode === 'build'
-                  ? profile.base.buildings
-                  : mode === 'scout'
-                  ? selectedBot.buildings
-                  : engine?.buildings.filter((b) => !b.destroyed) ?? [];
-              const hb = list.find((b) => b.x === hoverCell.x && b.y === hoverCell.y);
-              if (!hb) return null;
-              const def = getBuildingDef(hb.typeId);
-              if (!def) return null;
-              if ((mode === 'scout' || mode === 'raid') && def.hiddenUntilTriggered) return null;
-              const stats = getBuildingStatsAtLevel(hb.typeId, hb.level);
-              const isPowered =
-                mode === 'build'
-                  ? powerGrid.poweredUids.has(hb.uid)
-                  : mode === 'scout'
-                  ? computePowerGrid(selectedBot.buildings).poweredUids.has(hb.uid)
-                  : (hb as { powered?: boolean }).powered ?? false;
-              return (
-                <div className="pointer-events-none absolute left-3 top-3 z-20 max-w-[230px] rounded-xl border border-slate-700/80 bg-slate-950/90 p-2.5 text-xs shadow-xl backdrop-blur-md">
-                  <div className="flex items-center gap-2 font-bold text-white">
-                    <EntityIcon id={def.id} size={18} />
-                    <span>{def.name} (Ур.{hb.level})</span>
-                  </div>
-                  <div className="mt-1 text-[11px] text-slate-400">{BUILDING_ROLES[def.id] ?? def.description}</div>
-                  <div className="mt-1.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[11px] text-slate-300">
-                    <span>HP: {stats.hp}</span>
-                    {stats.damage > 0 && <span>Урон: {stats.damage}</span>}
-                    {def.attackRange && <span>Радиус: {def.attackRange}</span>}
-                    {def.requiresPower && (
-                      <span className={isPowered ? 'text-emerald-400' : 'text-rose-400'}>
-                        {isPowered ? 'Запитано' : 'Нет питания!'}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })()}
           </div>
         </div>
 
@@ -1115,83 +1096,150 @@ export function App() {
             </div>
           )}
 
-          {mode === 'build' && selectedBuilding && selectedBuildingDef && (
-            <div className="bastion-panel w-full shrink-0 rounded-xl p-3.5 lg:w-[260px]">
-              <div className="flex items-center justify-between">
-                <h3 className="font-bold text-white">
-                  {selectedBuildingDef.name} (Ур. {selectedBuilding.level})
-                </h3>
-                <span
-                  className="h-3 w-3 rounded-full"
-                  style={{ backgroundColor: selectedBuildingDef.color }}
-                />
-              </div>
-              <p className="mt-1 text-xs text-slate-400">{selectedBuildingDef.description}</p>
-              <div className="mt-3 space-y-1 text-xs text-slate-300">
-                <div>HP: {getBuildingStatsAtLevel(selectedBuilding.typeId, selectedBuilding.level).hp}</div>
-                {selectedBuildingDef.attackRange && (
-                  <div>Радиус: {selectedBuildingDef.attackRange} кл.</div>
-                )}
-              </div>
-              <div className="mt-4 flex flex-wrap gap-2">
-                {FEATURE_FLAGS.enableUpgrades && (() => {
-                  const nextLvl = selectedBuildingDef.levels.find(
-                    (l) => l.level === selectedBuilding.level + 1
-                  );
-                  const canAffordUpgrade =
-                    !!nextLvl &&
-                    profile.alloy >= nextLvl.upgradeAlloy &&
-                    profile.crystal >= nextLvl.upgradeCrystal;
-                  return (
-                    <button
-                      onClick={handleUpgradeSelected}
-                      disabled={!nextLvl}
-                      className={`flex flex-1 items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${
-                        !nextLvl
-                          ? 'bg-slate-800 text-slate-500'
-                          : canAffordUpgrade
-                          ? 'bg-sky-600 text-white hover:bg-sky-500'
-                          : 'border border-rose-500/40 bg-slate-800/80 text-rose-300 opacity-80'
-                      }`}
-                    >
-                      <span className="flex items-center gap-1">
-                        <ArrowUpCircle className="h-3.5 w-3.5" />
-                        {nextLvl ? 'Улучшить' : 'Макс. ур.'}
+          {mode === 'build' && (() => {
+            const hoveredB = hoverCell
+              ? profile.base.buildings.find((b) => b.x === hoverCell.x && b.y === hoverCell.y)
+              : null;
+            const activeB = selectedBuilding ?? hoveredB;
+            const activeDef = activeB ? getBuildingDef(activeB.typeId) : null;
+            if (!activeB || !activeDef) {
+              const wallCount = profile.base.buildings.filter((b) => b.typeId === 'wall').length;
+              const mineCount = profile.base.buildings.filter((b) => b.typeId === 'mine').length;
+              return (
+                <div className="bastion-panel w-full shrink-0 space-y-2.5 rounded-xl p-3.5 lg:w-[260px]">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">Статус базы</h3>
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                    <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-2 py-1.5">
+                      <div className="text-slate-400">Объектов</div>
+                      <div className="font-bold text-white tabular-nums">{profile.base.buildings.length}</div>
+                    </div>
+                    <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-2 py-1.5">
+                      <div className="text-slate-400">Турели</div>
+                      <div
+                        className={`font-bold tabular-nums ${
+                          powerGrid.poweredTurrets === powerGrid.totalTurrets ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
+                      >
+                        {powerGrid.poweredTurrets}/{powerGrid.totalTurrets}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-2 py-1.5">
+                      <div className="text-slate-400">Стен</div>
+                      <div className="font-bold text-slate-200 tabular-nums">{wallCount}</div>
+                    </div>
+                    <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-2 py-1.5">
+                      <div className="text-slate-400">ЭМ-мин</div>
+                      <div className="font-bold text-purple-300 tabular-nums">{mineCount}</div>
+                    </div>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-slate-400">
+                    Наведи на здание для инфо или зажми его мышью, чтобы сразу перенести на другую клетку.
+                  </p>
+                </div>
+              );
+            }
+
+            const stats = getBuildingStatsAtLevel(activeB.typeId, activeB.level);
+            const isPowered = powerGrid.poweredUids.has(activeB.uid);
+            const isSelectedActive = selectedBuilding?.uid === activeB.uid;
+
+            return (
+              <div className="bastion-panel w-full shrink-0 rounded-xl p-3.5 lg:w-[260px]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <EntityIcon id={activeDef.id} size={20} />
+                    <h3 className="truncate font-bold text-white">
+                      {activeDef.name} (Ур. {activeB.level})
+                    </h3>
+                  </div>
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: activeDef.color }}
+                  />
+                </div>
+                <p className="mt-1 text-xs text-slate-400">{activeDef.description}</p>
+                <div className="mt-2.5 grid grid-cols-2 gap-1.5 text-[11px] text-slate-300">
+                  <div className="rounded-lg border border-slate-800/80 bg-slate-950/60 px-2 py-1">
+                    HP: <span className="font-bold text-white">{stats.hp}</span>
+                  </div>
+                  {stats.damage > 0 && (
+                    <div className="rounded-lg border border-slate-800/80 bg-slate-950/60 px-2 py-1">
+                      Урон: <span className="font-bold text-amber-300">{stats.damage}</span>
+                    </div>
+                  )}
+                  {activeDef.attackRange && (
+                    <div className="rounded-lg border border-slate-800/80 bg-slate-950/60 px-2 py-1">
+                      Радиус: <span className="font-bold text-sky-300">{activeDef.attackRange} кл.</span>
+                    </div>
+                  )}
+                  {activeDef.requiresPower && (
+                    <div className="rounded-lg border border-slate-800/80 bg-slate-950/60 px-2 py-1">
+                      <span className={isPowered ? 'font-bold text-emerald-400' : 'font-bold text-rose-400'}>
+                        {isPowered ? 'Запитано' : 'Нет тока'}
                       </span>
-                      {nextLvl && (
-                        <span
-                          className={`rounded bg-slate-950/60 px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${
-                            canAffordUpgrade ? 'text-amber-300' : 'text-rose-400'
+                    </div>
+                  )}
+                </div>
+                {isSelectedActive && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {FEATURE_FLAGS.enableUpgrades && (() => {
+                      const nextLvl = activeDef.levels.find((l) => l.level === activeB.level + 1);
+                      const canAffordUpgrade =
+                        !!nextLvl &&
+                        profile.alloy >= nextLvl.upgradeAlloy &&
+                        profile.crystal >= nextLvl.upgradeCrystal;
+                      return (
+                        <button
+                          onClick={handleUpgradeSelected}
+                          disabled={!nextLvl}
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                            !nextLvl
+                              ? 'bg-slate-800 text-slate-500'
+                              : canAffordUpgrade
+                              ? 'bg-sky-600 text-white hover:bg-sky-500'
+                              : 'border border-rose-500/40 bg-slate-800/80 text-rose-300 opacity-80'
                           }`}
                         >
-                          {nextLvl.upgradeAlloy} Спл
-                          {nextLvl.upgradeCrystal > 0 ? ` · ${nextLvl.upgradeCrystal} Кр` : ''}
-                        </span>
-                      )}
+                          <span className="flex items-center gap-1">
+                            <ArrowUpCircle className="h-3.5 w-3.5" />
+                            {nextLvl ? 'Улучшить' : 'Макс. ур.'}
+                          </span>
+                          {nextLvl && (
+                            <span
+                              className={`rounded bg-slate-950/60 px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                                canAffordUpgrade ? 'text-amber-300' : 'text-rose-400'
+                              }`}
+                            >
+                              {nextLvl.upgradeAlloy} Спл
+                              {nextLvl.upgradeCrystal > 0 ? ` · ${nextLvl.upgradeCrystal} Кр` : ''}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })()}
+                    <button
+                      onClick={() => {
+                        setMovingUid(activeB.uid);
+                        notify('Кликните по свободной клетке');
+                      }}
+                      className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs hover:bg-slate-700"
+                    >
+                      <Move className="h-3.5 w-3.5" />
+                      Переместить
                     </button>
-                  );
-                })()}
-                <button
-                  onClick={() => {
-                    setMovingUid(selectedBuilding.uid);
-                    notify('Кликните по свободной клетке');
-                  }}
-                  className="flex items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs hover:bg-slate-700"
-                >
-                  <Move className="h-3.5 w-3.5" />
-                  Переместить
-                </button>
-                {selectedBuildingDef.deletable && (
-                  <button
-                    onClick={handleDeleteSelected}
-                    className="flex items-center justify-center gap-1 rounded-lg border border-rose-800 bg-rose-950/60 px-3 py-2 text-xs text-rose-300 hover:bg-rose-900/60"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                    {activeDef.deletable && (
+                      <button
+                        onClick={handleDeleteSelected}
+                        className="flex items-center justify-center gap-1 rounded-lg border border-rose-800 bg-rose-950/60 px-3 py-2 text-xs text-rose-300 hover:bg-rose-900/60"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {mode === 'scout' && (
             <>
@@ -1263,6 +1311,33 @@ export function App() {
               </div>
 
               <div className="bastion-panel w-full shrink-0 space-y-3 rounded-xl p-4 lg:w-[264px]">
+                {hoverCell && (() => {
+                  const hb = selectedBot.buildings.find((b) => b.x === hoverCell.x && b.y === hoverCell.y);
+                  if (!hb) return null;
+                  const def = getBuildingDef(hb.typeId);
+                  if (!def || def.hiddenUntilTriggered) return null;
+                  const stats = getBuildingStatsAtLevel(hb.typeId, hb.level);
+                  const isPowered = computePowerGrid(selectedBot.buildings).poweredUids.has(hb.uid);
+                  return (
+                    <div className="rounded-lg border border-amber-500/40 bg-amber-950/20 p-2.5 text-xs">
+                      <div className="flex items-center gap-2 font-bold text-white">
+                        <EntityIcon id={def.id} size={18} />
+                        <span className="truncate">{def.name} (Ур. {hb.level})</span>
+                      </div>
+                      <div className="mt-1 text-[10px] text-slate-300">{BUILDING_ROLES[def.id] ?? def.description}</div>
+                      <div className="mt-1.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10px] text-slate-300">
+                        <span>HP: <strong className="text-white">{stats.hp}</strong></span>
+                        {stats.damage > 0 && <span>Урон: <strong className="text-amber-300">{stats.damage}</strong></span>}
+                        {def.attackRange && <span>Радиус: <strong className="text-sky-300">{def.attackRange}</strong></span>}
+                        {def.requiresPower && (
+                          <span className={isPowered ? 'font-bold text-emerald-400' : 'font-bold text-rose-400'}>
+                            {isPowered ? 'Запитано' : 'Нет тока'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
                 <div className="rounded-lg border border-slate-800 bg-slate-950/60">
                   <button
                     onClick={() => setShowLevelMap((v) => !v)}
@@ -1387,7 +1462,7 @@ export function App() {
                   <span className="font-bold text-sky-400">Слоты: {engine.remainingSlots}</span>
                 </div>
                 <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
-                  {UNITS.map((u) => {
+                  {UNITS.map((u, idx) => {
                     const canAfford = engine.remainingSlots >= u.cost;
                     return (
                       <button
@@ -1406,7 +1481,12 @@ export function App() {
                           <div className="flex min-w-0 items-center gap-2">
                             <EntityIcon id={u.id} size={22} />
                             <div className="min-w-0">
-                              <div className="truncate text-xs font-bold text-white">{u.name}</div>
+                              <div className="flex items-center gap-1 truncate text-xs font-bold text-white">
+                                <span>{u.name}</span>
+                                <span className="hidden rounded border border-slate-700 bg-slate-900 px-1 text-[9px] text-slate-400 lg:inline">
+                                  {idx + 1}
+                                </span>
+                              </div>
                               <div className="truncate text-[10px] text-sky-300/90">
                                 {UNIT_ROLES[u.id] ?? ''}
                               </div>
@@ -1434,6 +1514,81 @@ export function App() {
               </div>
 
               <div className="bastion-panel w-full shrink-0 space-y-3 rounded-xl p-4 lg:w-[268px]">
+                {/* Live Destruction & Stars Progress */}
+                {(() => {
+                  const countable = engine.buildings.filter((b) => b.typeId !== 'mine');
+                  const destroyedCount = countable.filter((b) => b.destroyed).length;
+                  const pct = countable.length > 0 ? Math.round((destroyedCount / countable.length) * 100) : 0;
+                  const coreDown = engine.buildings.some((b) => b.typeId === 'core' && b.destroyed);
+                  const liveStars = pct === 100 ? 3 : pct >= 75 || coreDown ? 2 : pct >= 50 ? 1 : 0;
+                  return (
+                    <div className="rounded-lg border border-slate-800 bg-slate-950/65 p-2.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-bold text-white tabular-nums">Разрушение: {pct}%</span>
+                        <span className="flex items-center gap-0.5">
+                          {[1, 2, 3].map((s) => (
+                            <Star
+                              key={s}
+                              className={`h-3 w-3 ${
+                                liveStars >= s ? 'fill-amber-400 text-amber-400' : 'text-slate-700'
+                              }`}
+                            />
+                          ))}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-amber-500 to-emerald-400 transition-all duration-150"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400">
+                        <span>{destroyedCount}/{countable.length} зданий</span>
+                        <span className={coreDown ? 'font-bold text-emerald-400' : ''}>
+                          {coreDown ? 'Ядро снесено!' : 'Ядро целое'}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Live Hovered Building Inspector */}
+                {hoverCell && (() => {
+                  const hb = engine.buildings.find((b) => !b.destroyed && b.x === hoverCell.x && b.y === hoverCell.y);
+                  if (!hb) return null;
+                  const def = getBuildingDef(hb.typeId);
+                  if (!def || (def.hiddenUntilTriggered && !hb.triggered)) return null;
+                  const stats = getBuildingStatsAtLevel(hb.typeId, hb.level);
+                  const hpPct = hb.maxHp > 0 ? Math.max(0, Math.min(100, (hb.hp / hb.maxHp) * 100)) : 0;
+                  return (
+                    <div className="rounded-lg border border-amber-500/40 bg-amber-950/20 p-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-1.5 font-bold text-white">
+                          <EntityIcon id={def.id} size={17} />
+                          <span className="truncate">{def.name} (Ур.{hb.level})</span>
+                        </div>
+                        {hb.empTimer > 0 && (
+                          <span className="shrink-0 rounded bg-amber-500/20 px-1 py-0.5 text-[9px] font-bold text-amber-300">
+                            EMP {hb.empTimer.toFixed(1)}с
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
+                        <div className="h-full bg-emerald-400 transition-all" style={{ width: `${hpPct}%` }} />
+                      </div>
+                      <div className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10px] text-slate-300">
+                        <span>HP: <strong className="text-white">{Math.ceil(hb.hp)}/{hb.maxHp}</strong></span>
+                        {stats.damage > 0 && <span>Урн: <strong className="text-amber-300">{stats.damage}</strong></span>}
+                        {def.attackRange && <span>Рад: <strong className="text-sky-300">{def.attackRange}</strong></span>}
+                        {def.requiresPower && (
+                          <span className={hb.powered ? 'font-bold text-emerald-400' : 'font-bold text-rose-400'}>
+                            {hb.powered ? 'Запитано' : 'Нет тока'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
                 {(() => {
                   const aliveUnits = engine.units.filter((u) => u.hp > 0);
                   const selectedAlive = aliveUnits.filter((u) => selectedUnitUids.includes(u.uid));
