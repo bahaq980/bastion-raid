@@ -82,4 +82,43 @@ describe('BattleEngine Mechanics', () => {
     expect(lv3Engine.getResult().lootAlloy).toBeGreaterThan(lv1Engine.getResult().lootAlloy);
     expect(lv3Engine.getResult().lootCrystal).toBeGreaterThan(lv1Engine.getResult().lootCrystal);
   });
+
+  it('cuts power to all downstream turrets when EMP stuns the core and restores after EMP ends', () => {
+    const engine = new BattleEngine(
+      makeBase([
+        { uid: 'core', typeId: 'core', x: 5, y: 5, level: 1 },
+        { uid: 'r1', typeId: 'relay', x: 2, y: 5, level: 1 },
+        { uid: 't1', typeId: 'turret', x: 1, y: 3, level: 1 }, // far from core EMP blast
+      ])
+    );
+
+    expect(engine.buildings.find((b) => b.uid === 't1')!.powered).toBe(true);
+    engine.useAbility('emp', 5, 5); // hits core only (distance to r1 is 3, to t1 is ~4.5)
+
+    expect(engine.buildings.find((b) => b.uid === 'r1')!.powered).toBe(false);
+    expect(engine.buildings.find((b) => b.uid === 't1')!.powered).toBe(false);
+    expect(engine.powerEdges.length).toBe(0);
+
+    // Advance past 4.0s EMP duration
+    for (let i = 0; i < 85; i++) engine.step(0.05);
+
+    expect(engine.buildings.find((b) => b.uid === 'r1')!.powered).toBe(true);
+    expect(engine.buildings.find((b) => b.uid === 't1')!.powered).toBe(true);
+  });
+
+  it('cuts power only to turrets fed through an EMP-stunned relay', () => {
+    const engine = new BattleEngine(
+      makeBase([
+        { uid: 'core', typeId: 'core', x: 5, y: 5, level: 1 },
+        { uid: 't_direct', typeId: 'turret', x: 6, y: 5, level: 1 },
+        { uid: 'r1', typeId: 'relay', x: 2, y: 5, level: 1 },
+        { uid: 't_relay', typeId: 'turret', x: 1, y: 3, level: 1 },
+      ])
+    );
+
+    engine.useAbility('emp', 2, 5); // stuns r1, NOT core or t_direct
+
+    expect(engine.buildings.find((b) => b.uid === 't_direct')!.powered).toBe(true);
+    expect(engine.buildings.find((b) => b.uid === 't_relay')!.powered).toBe(false);
+  });
 });

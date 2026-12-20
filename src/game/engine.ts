@@ -162,11 +162,18 @@ export class BattleEngine {
     this.abilityCharges[abilityId] = charges - 1;
 
     if (abilityId === 'emp') {
+      let hitPowerNode = false;
       for (const b of this.buildings) {
         if (b.destroyed) continue;
         if (Math.hypot(b.x - x, b.y - y) <= def.radius) {
           b.empTimer = Math.max(b.empTimer, def.duration);
+          if (b.typeId === 'core' || b.typeId === 'relay') {
+            hitPowerNode = true;
+          }
         }
+      }
+      if (hitPowerNode) {
+        this.recomputePower(true);
       }
       this.effects.push({
         uid: this.nextUid('fx'),
@@ -209,8 +216,15 @@ export class BattleEngine {
   }
 
   private recomputePower(notifyPowerLoss = false): void {
-    const alive = this.buildings.filter((b) => !b.destroyed);
-    const grid = computePowerGrid(alive);
+    // Destroyed buildings AND EMP-stunned core/relay nodes cannot generate or transmit power
+    const activeForGrid = this.buildings.filter((b) => {
+      if (b.destroyed) return false;
+      if ((b.typeId === 'core' || b.typeId === 'relay') && b.empTimer > 0) {
+        return false;
+      }
+      return true;
+    });
+    const grid = computePowerGrid(activeForGrid);
     this.powerEdges = grid.edges;
     for (const b of this.buildings) {
       const wasPowered = b.powered;
@@ -623,9 +637,15 @@ export class BattleEngine {
   }
 
   private updateBuildings(dt: number): void {
+    let powerTopologyChanged = false;
     for (const b of this.buildings) {
       if (b.destroyed) continue;
-      if (b.empTimer > 0) b.empTimer = Math.max(0, b.empTimer - dt);
+      if (b.empTimer > 0) {
+        b.empTimer = Math.max(0, b.empTimer - dt);
+        if (b.empTimer === 0 && (b.typeId === 'core' || b.typeId === 'relay')) {
+          powerTopologyChanged = true;
+        }
+      }
       if (b.fireCooldown > 0) b.fireCooldown = Math.max(0, b.fireCooldown - dt);
 
       const def = getBuildingDef(b.typeId);
@@ -757,6 +777,10 @@ export class BattleEngine {
         });
         this.callbacks?.onEvent?.('shoot');
       }
+    }
+
+    if (powerTopologyChanged) {
+      this.recomputePower(false);
     }
   }
 
