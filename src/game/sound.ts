@@ -34,6 +34,12 @@ class SoundManager {
   public enabled = true;
   public musicEnabled = true;
 
+  private resumePromise: Promise<void> | null = null;
+
+  public isRunning(): boolean {
+    return this.ctx?.state === 'running';
+  }
+
   private ensureContext(forMusic = false): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (forMusic ? !this.musicEnabled : !this.enabled) return null;
@@ -48,13 +54,23 @@ class SoundManager {
     }
     if (!this.ctx) return null;
 
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+    if (this.ctx.state === 'suspended' && !this.resumePromise) {
+      this.resumePromise = this.ctx
+        .resume()
+        .then(() => {
+          this.resumePromise = null;
+          if (this.musicEnabled && this.timerId === null) {
+            this.scheduleNextTick();
+          }
+        })
+        .catch(() => {
+          this.resumePromise = null;
+        });
     }
 
     if (!this.musicGain) {
       this.musicGain = this.ctx.createGain();
-      this.musicGain.gain.value = 0.22;
+      this.musicGain.gain.value = 0.28;
       this.musicGain.connect(this.ctx.destination);
     }
 
@@ -75,7 +91,13 @@ class SoundManager {
     if (!this.musicEnabled) return;
     const ctx = this.ensureContext(true);
     if (!ctx) return;
-    if (this.timerId === null) {
+    if (ctx.state === 'suspended') {
+      void ctx.resume().then(() => {
+        if (this.musicEnabled && this.timerId === null) {
+          this.scheduleNextTick();
+        }
+      });
+    } else if (this.timerId === null) {
       this.scheduleNextTick();
     }
   }
@@ -106,7 +128,7 @@ class SoundManager {
     } else {
       const ctx = this.ensureContext(true);
       if (ctx && this.musicGain) {
-        this.musicGain.gain.setTargetAtTime(0.22, ctx.currentTime, 0.08);
+        this.musicGain.gain.setTargetAtTime(0.28, ctx.currentTime, 0.08);
       }
       this.unlockAndStartMusic();
     }
@@ -138,11 +160,11 @@ class SoundManager {
           const filter = ctx.createBiquadFilter();
           const g = ctx.createGain();
           osc.type = 'triangle';
-          osc.frequency.setValueAtTime(freq * 0.5, now);
+          osc.frequency.setValueAtTime(freq, now);
           filter.type = 'lowpass';
-          filter.frequency.setValueAtTime(420, now);
+          filter.frequency.setValueAtTime(760, now);
           g.gain.setValueAtTime(0.001, now);
-          g.gain.linearRampToValueAtTime(0.08, now + 0.25);
+          g.gain.linearRampToValueAtTime(0.2, now + 0.18);
           g.gain.exponentialRampToValueAtTime(0.001, now + 1.28);
           osc.connect(filter);
           filter.connect(g);
@@ -152,18 +174,37 @@ class SoundManager {
         }
       }
 
+      // Soft pulsing bass note on beats 1 and 5
+      if (localStep === 0 || localStep === 4) {
+        const bass = ctx.createOscillator();
+        const bf = ctx.createBiquadFilter();
+        const bg = ctx.createGain();
+        bass.type = 'triangle';
+        bass.frequency.setValueAtTime(chord[0] * 0.5, now);
+        bf.type = 'lowpass';
+        bf.frequency.setValueAtTime(360, now);
+        bg.gain.setValueAtTime(0.001, now);
+        bg.gain.linearRampToValueAtTime(0.24, now + 0.03);
+        bg.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
+        bass.connect(bf);
+        bf.connect(bg);
+        bg.connect(this.musicGain);
+        bass.start(now);
+        bass.stop(now + 0.56);
+      }
+
       // Soft sparkling synthwave pluck
       if (localStep % 2 === 0 || localStep === 5 || localStep === 7) {
         const arpNote = chord[localStep % chord.length] * (localStep >= 4 ? 2 : 1);
         const osc = ctx.createOscillator();
         const filter = ctx.createBiquadFilter();
         const g = ctx.createGain();
-        osc.type = 'sine';
+        osc.type = 'triangle';
         osc.frequency.setValueAtTime(arpNote, now);
         filter.type = 'lowpass';
-        filter.frequency.setValueAtTime(1400, now);
+        filter.frequency.setValueAtTime(1900, now);
         g.gain.setValueAtTime(0.001, now);
-        g.gain.linearRampToValueAtTime(0.09, now + 0.015);
+        g.gain.linearRampToValueAtTime(0.22, now + 0.015);
         g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
         osc.connect(filter);
         filter.connect(g);

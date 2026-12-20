@@ -353,14 +353,16 @@ export function App() {
   }, [mode]);
 
   useEffect(() => {
+    const events = ['pointerdown', 'click', 'touchstart', 'keydown'] as const;
     const unlock = () => {
       sound.unlockAndStartMusic();
+      if (sound.isRunning()) {
+        events.forEach((ev) => window.removeEventListener(ev, unlock, true));
+      }
     };
-    window.addEventListener('pointerdown', unlock, { once: true });
-    window.addEventListener('keydown', unlock, { once: true });
+    events.forEach((ev) => window.addEventListener(ev, unlock, true));
     return () => {
-      window.removeEventListener('pointerdown', unlock);
-      window.removeEventListener('keydown', unlock);
+      events.forEach((ev) => window.removeEventListener(ev, unlock, true));
     };
   }, []);
 
