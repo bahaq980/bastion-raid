@@ -21,6 +21,7 @@ import {
   Map as MapIcon,
   ChevronDown,
   ChevronUp,
+  Undo2,
 } from 'lucide-react';
 import { EntityIcon } from './components/EntityIcon';
 import { GameCanvas } from './components/GameCanvas';
@@ -111,9 +112,13 @@ export function App() {
 
   // Build mode state
   const [buildToolType, setBuildToolType] = useState<string | null>('turret');
-  const [selectedUid, setSelectedUid] = useState<string | null>(null);
+  const [selectedUids, setSelectedUids] = useState<string[]>([]);
+  const selectedUid = selectedUids.length === 1 ? selectedUids[0] : null;
+  const setSelectedUid = useCallback((uid: string | null) => {setSelectedUids(uid ? [uid] : []);}, []);
   const [movingUid, setMovingUid] = useState<string | null>(null);
+  const [movingGroup, setMovingGroup] = useState(false);
   const [hoverCell, setHoverCell] = useState<{ x: number; y: number } | null>(null);
+  const [historyCount, setHistoryCount] = useState(0);
 
   // Scout & Raid state
   const [raidLevel, setRaidLevel] = useState<number>(() => loadRaidLevel());
@@ -144,6 +149,10 @@ export function App() {
   const engineRef = useRef<BattleEngine | null>(null);
   const shakeRef = useRef(0);
   const draggingUidRef = useRef<string | null>(null);
+  const dragAnchorRef = useRef<{ x: number; y: number } | null>(null);
+  const dragHistoryPushedRef = useRef(false);
+  const buildHistoryRef = useRef<Array<{ buildings: PlacedBuilding[]; alloy: number; crystal: number }>>([]);
+  const buildMarqueeDownRef = useRef<{ gx: number; gy: number; cellX: number; cellY: number } | null>(null);
   const hasLoadedProfileRef = useRef(false);
   const selectionBoxRef = useRef<{
     startX: number;
@@ -212,6 +221,58 @@ export function App() {
     setStatusMsg(msg);
     setTimeout(() => setStatusMsg((prev) => (prev === msg ? null : prev)), 2600);
   }, []);
+
+  const pushBuildHistory = useCallback((snapshot: { buildings: PlacedBuilding[]; alloy: number; crystal: number }) => {
+    buildHistoryRef.current.push({
+      buildings: snapshot.buildings.map((b) => ({ ...b })),
+      alloy: snapshot.alloy,
+      crystal: snapshot.crystal,
+    });
+    if (buildHistoryRef.current.length > 50) {
+      buildHistoryRef.current.shift();
+    }
+    setHistoryCount(buildHistoryRef.current.length);
+  }, []);
+
+  const handleUndoBuild = useCallback(() => {
+    const prevSnap = buildHistoryRef.current.pop();
+    if (!prevSnap) {
+      notify('Нечего отменять');
+      return;
+    }
+    setHistoryCount(buildHistoryRef.current.length);
+    setProfile((prev) => ({
+      ...prev,
+      alloy: prevSnap.alloy,
+      crystal: prevSnap.crystal,
+      base: {
+        ...prev.base,
+        buildings: prevSnap.buildings,
+      },
+    }));
+    setMovingUid(null);
+    setMovingGroup(false);
+    setSelectedUids((uids) => uids.filter((id) => prevSnap.buildings.some((b) => b.uid === id)));
+    notify('Действие отменено');
+  }, [notify]);
+
+  useEffect(() => {
+    if (mode !== 'build') return;
+    const onBuildKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        handleUndoBuild();
+      } else if (e.key === 'Escape') {
+        setMovingUid(null);
+        setMovingGroup(false);
+        setSelectedUids([]);
+        setBuildToolType(null);
+      }
+    };
+    window.addEventListener('keydown', onBuildKeyDown);
+    return () => window.removeEventListener('keydown', onBuildKeyDown);
+  }, [mode, handleUndoBuild]);
 
   const openRandomScout = useCallback(
     (targetLevel?: number, diffOverride?: RaidDifficultyChoice) => {
@@ -419,11 +480,59 @@ export function App() {
 
     const existing = profile.base.buildings.find((b) => b.x === x && b.y === y);
 
+    if (movingGroup && selectedUids.length > 0) {
+      const group = profile.base.buildings.filter((b) => selectedUids.includes(b.uid));
+      if (group.length === 0) {
+        setMovingGroup(false);
+        return;
+      }
+      const anchor = group[0];
+      const dx = x - anchor.x;
+      const dy = y - anchor.y;
+      if (dx === 0 && dy === 0) {
+        setMovingGroup(false);
+        return;
+      }
+      const selectedSet = new Set(selectedUids);
+      const valid = group.every((b) => {
+        const nx = b.x + dx;
+        const ny = b.y + dy;
+        if (nx <= 0 || nx >= GRID_SIZE - 1 || ny <= 0 || ny >= GRID_SIZE - 1) return false;
+        return !profile.base.buildings.some((o) => !selectedSet.has(o.uid) && o.x === nx && o.y === ny);
+      });
+      if (!valid) {
+        notify('Нельзя переместить группу сюда');
+        return;
+      }
+      pushBuildHistory({
+        buildings: profile.base.buildings,
+        alloy: profile.alloy,
+        crystal: profile.crystal,
+      });
+      setProfile((prev) => ({
+        ...prev,
+        base: {
+          ...prev.base,
+          buildings: prev.base.buildings.map((b) =>
+            selectedSet.has(b.uid) ? { ...b, x: b.x + dx, y: b.y + dy } : b
+          ),
+        },
+      }));
+      setMovingGroup(false);
+      notify(`Перемещено объектов: ${group.length}`);
+      return;
+    }
+
     if (movingUid) {
       if (existing) {
         notify('Клетка занята');
         return;
       }
+      pushBuildHistory({
+        buildings: profile.base.buildings,
+        alloy: profile.alloy,
+        crystal: profile.crystal,
+      });
       setProfile((prev) => ({
         ...prev,
         base: {
@@ -442,7 +551,7 @@ export function App() {
     }
 
     if (!buildToolType) {
-      setSelectedUid(null);
+      setSelectedUids([]);
       return;
     }
 
@@ -468,6 +577,11 @@ export function App() {
       level: 1,
     };
 
+    pushBuildHistory({
+      buildings: profile.base.buildings,
+      alloy: profile.alloy,
+      crystal: profile.crystal,
+    });
     setProfile((prev) => ({
       ...prev,
       alloy: prev.alloy - def.costAlloy,
@@ -536,6 +650,11 @@ export function App() {
   };
 
   const handleClearBase = () => {
+    pushBuildHistory({
+      buildings: profile.base.buildings,
+      alloy: profile.alloy,
+      crystal: profile.crystal,
+    });
     let refundAlloy = 0;
     for (const b of profile.base.buildings) {
       if (b.typeId === 'core') continue;
@@ -552,12 +671,14 @@ export function App() {
         buildings: prev.base.buildings.filter((b) => b.typeId === 'core'),
       },
     }));
-    setSelectedUid(null);
+    setSelectedUids([]);
     setMovingUid(null);
+    setMovingGroup(false);
     setConfirmClear(false);
     notify(`База очищена (+${refundAlloy} Сплава)`);
   };
-  const selectedBuilding = profile.base.buildings.find((b) => b.uid === selectedUid) ?? null;
+  const selectedBuildings = profile.base.buildings.filter((b) => selectedUids.includes(b.uid));
+  const selectedBuilding = selectedBuildings.length === 1 ? selectedBuildings[0] : null;
   const selectedBuildingDef = selectedBuilding ? getBuildingDef(selectedBuilding.typeId) : null;
 
   const handleUpgradeSelected = () => {
@@ -571,6 +692,11 @@ export function App() {
       notify('Недостаточно ресурсов для улучшения');
       return;
     }
+    pushBuildHistory({
+      buildings: profile.base.buildings,
+      alloy: profile.alloy,
+      crystal: profile.crystal,
+    });
     setProfile((prev) => ({
       ...prev,
       alloy: prev.alloy - nextLvl.upgradeAlloy,
@@ -584,8 +710,53 @@ export function App() {
     }));
   };
 
+  const handleUpgradeSelectedGroup = () => {
+    const upgradable: Array<{ uid: string; alloy: number; crystal: number }> = [];
+    let totalAlloy = 0;
+    let totalCrystal = 0;
+    for (const b of selectedBuildings) {
+      const def = getBuildingDef(b.typeId);
+      const nextLvl = def?.levels.find((l) => l.level === b.level + 1);
+      if (!nextLvl) continue;
+      upgradable.push({ uid: b.uid, alloy: nextLvl.upgradeAlloy, crystal: nextLvl.upgradeCrystal });
+      totalAlloy += nextLvl.upgradeAlloy;
+      totalCrystal += nextLvl.upgradeCrystal;
+    }
+    if (upgradable.length === 0) {
+      notify('Все выбранные объекты максимального уровня');
+      return;
+    }
+    if (profile.alloy < totalAlloy || profile.crystal < totalCrystal) {
+      notify(`Недостаточно ресурсов (${totalAlloy} Спл${totalCrystal > 0 ? ` · ${totalCrystal} Кр` : ''})`);
+      return;
+    }
+    const upgradeSet = new Set(upgradable.map((u) => u.uid));
+    pushBuildHistory({
+      buildings: profile.base.buildings,
+      alloy: profile.alloy,
+      crystal: profile.crystal,
+    });
+    setProfile((prev) => ({
+      ...prev,
+      alloy: prev.alloy - totalAlloy,
+      crystal: prev.crystal - totalCrystal,
+      base: {
+        ...prev.base,
+        buildings: prev.base.buildings.map((b) =>
+          upgradeSet.has(b.uid) ? { ...b, level: b.level + 1 } : b
+        ),
+      },
+    }));
+    notify(`Улучшено объектов: ${upgradable.length}`);
+  };
+
   const handleDeleteSelected = () => {
     if (!selectedBuilding || !selectedBuildingDef || !selectedBuildingDef.deletable) return;
+    pushBuildHistory({
+      buildings: profile.base.buildings,
+      alloy: profile.alloy,
+      crystal: profile.crystal,
+    });
     setProfile((prev) => ({
       ...prev,
       alloy: prev.alloy + Math.round(selectedBuildingDef.costAlloy * 0.5),
@@ -594,7 +765,34 @@ export function App() {
         buildings: prev.base.buildings.filter((b) => b.uid !== selectedBuilding.uid),
       },
     }));
-    setSelectedUid(null);
+    setSelectedUids([]);
+  };
+
+  const handleDeleteSelectedGroup = () => {
+    const deletable = selectedBuildings.filter((b) => getBuildingDef(b.typeId)?.deletable);
+    if (deletable.length === 0) return;
+    let refundAlloy = 0;
+    const delSet = new Set(deletable.map((b) => b.uid));
+    for (const b of deletable) {
+      const def = getBuildingDef(b.typeId);
+      if (def) refundAlloy += Math.round(def.costAlloy * 0.5);
+    }
+    pushBuildHistory({
+      buildings: profile.base.buildings,
+      alloy: profile.alloy,
+      crystal: profile.crystal,
+    });
+    setProfile((prev) => ({
+      ...prev,
+      alloy: prev.alloy + refundAlloy,
+      base: {
+        ...prev.base,
+        buildings: prev.base.buildings.filter((b) => !delSet.has(b.uid)),
+      },
+    }));
+    setSelectedUids([]);
+    setMovingGroup(false);
+    notify(`Удалено: ${deletable.length} (+${refundAlloy} Сплава)`);
   };
 
   const getRenderState = useCallback(
@@ -608,6 +806,8 @@ export function App() {
           unpoweredTurretUids: powerGrid.unpoweredTurretUids,
           hoverCell,
           selectedUid,
+          selectedUids: new Set(selectedUids),
+          selectionBox,
           timeSec,
         };
       }
@@ -643,7 +843,7 @@ export function App() {
         shakeIntensity: shakeRef.current,
       };
     },
-    [mode, profile.base.buildings, powerGrid, hoverCell, selectedUid, selectedBot, selectedAbilityId, selectedUnitUids, selectionBox]
+    [mode, profile.base.buildings, powerGrid, hoverCell, selectedUid, selectedUids, selectedBot, selectedAbilityId, selectedUnitUids, selectionBox]
   );
 
   const engine = engineRef.current;
@@ -902,6 +1102,15 @@ export function App() {
                   raidDownRef.current = { gx, gy, cellX, cellY };
                   selectionBoxRef.current = null;
                   setSelectionBox(null);
+                } else if (mode === 'build') {
+                  const existing = profile.base.buildings.find((b) => b.x === cellX && b.y === cellY);
+                  if (!existing && !movingUid && !movingGroup) {
+                    buildMarqueeDownRef.current = { gx, gy, cellX, cellY };
+                    selectionBoxRef.current = null;
+                    setSelectionBox(null);
+                  } else {
+                    buildMarqueeDownRef.current = null;
+                  }
                 }
               }}
               onGridPointerMove={(gx, gy, _cellX, _cellY, isDragging) => {
@@ -914,9 +1123,55 @@ export function App() {
                   };
                   selectionBoxRef.current = box;
                   setSelectionBox(box);
+                } else if (mode === 'build' && buildMarqueeDownRef.current && isDragging && !draggingUidRef.current) {
+                  const box = {
+                    startX: buildMarqueeDownRef.current.gx,
+                    startY: buildMarqueeDownRef.current.gy,
+                    endX: gx,
+                    endY: gy,
+                  };
+                  selectionBoxRef.current = box;
+                  setSelectionBox(box);
                 }
               }}
               onGridPointerUp={(_gx, _gy, _cellX, _cellY, dragged) => {
+                if (mode === 'build') {
+                  const down = buildMarqueeDownRef.current;
+                  const box = selectionBoxRef.current;
+                  buildMarqueeDownRef.current = null;
+                  selectionBoxRef.current = null;
+                  setSelectionBox(null);
+
+                  if (dragged && box) {
+                    const minX = Math.min(box.startX, box.endX);
+                    const maxX = Math.max(box.startX, box.endX);
+                    const minY = Math.min(box.startY, box.endY);
+                    const maxY = Math.max(box.startY, box.endY);
+                    const picked = profile.base.buildings
+                      .filter((b) => {
+                        const bx = b.x + 0.5;
+                        const by = b.y + 0.5;
+                        return bx >= minX - 0.35 && bx <= maxX + 0.35 && by >= minY - 0.35 && by <= maxY + 0.35;
+                      })
+                      .map((b) => b.uid);
+                    if (picked.length > 0) {
+                      setSelectedUids(picked);
+                      setBuildToolType(null);
+                      setMovingUid(null);
+                      setMovingGroup(false);
+                      notify(`Выделено объектов: ${picked.length}`);
+                    } else {
+                      setSelectedUids([]);
+                    }
+                    return;
+                  }
+
+                  if (!dragged && down) {
+                    handleBuildCellClick(down.cellX, down.cellY);
+                  }
+                  return;
+                }
+
                 if (mode !== 'raid') return;
                 const down = raidDownRef.current;
                 const box = selectionBoxRef.current;
@@ -958,39 +1213,74 @@ export function App() {
               }}
               onCellPointerDown={(x, y) => {
                 if (mode === 'build') {
-                  const existing = profile.base.buildings.find((b) => b.x === x && b.y === y);
-                  if (existing && !movingUid) {
-                    setSelectedUid(existing.uid);
-                    setBuildToolType(null);
-                    draggingUidRef.current = existing.uid;
+                  if (movingUid || movingGroup) {
+                    handleBuildCellClick(x, y);
                     return;
                   }
-                  handleBuildCellClick(x, y);
+                  const existing = profile.base.buildings.find((b) => b.x === x && b.y === y);
+                  if (existing) {
+                    if (!selectedUids.includes(existing.uid)) {
+                      setSelectedUid(existing.uid);
+                    }
+                    setBuildToolType(null);
+                    draggingUidRef.current = existing.uid;
+                    dragAnchorRef.current = { x, y };
+                    dragHistoryPushedRef.current = false;
+                  }
                 }
               }}
               onCellDragMove={(x, y) => {
-                if (mode !== 'build' || !draggingUidRef.current) return;
-                const isOuter = x === 0 || x === GRID_SIZE - 1 || y === 0 || y === GRID_SIZE - 1;
-                if (isOuter) return;
-                const occupied = profile.base.buildings.some(
-                  (b) => b.x === x && b.y === y && b.uid !== draggingUidRef.current
-                );
-                if (occupied) return;
-                const dragUid = draggingUidRef.current;
+                if (mode !== 'build' || !draggingUidRef.current || !dragAnchorRef.current) return;
+                const dx = x - dragAnchorRef.current.x;
+                const dy = y - dragAnchorRef.current.y;
+                if (dx === 0 && dy === 0) return;
+
+                const isGroupDrag =
+                  selectedUids.length > 1 && selectedUids.includes(draggingUidRef.current);
+                const moveUids = isGroupDrag ? selectedUids : [draggingUidRef.current];
+                const moveSet = new Set(moveUids);
+                const movingBuildings = profile.base.buildings.filter((b) => moveSet.has(b.uid));
+
+                const valid = movingBuildings.every((b) => {
+                  const nx = b.x + dx;
+                  const ny = b.y + dy;
+                  if (nx <= 0 || nx >= GRID_SIZE - 1 || ny <= 0 || ny >= GRID_SIZE - 1) return false;
+                  return !profile.base.buildings.some((o) => !moveSet.has(o.uid) && o.x === nx && o.y === ny);
+                });
+                if (!valid) return;
+
+                if (!dragHistoryPushedRef.current) {
+                  pushBuildHistory({
+                    buildings: profile.base.buildings,
+                    alloy: profile.alloy,
+                    crystal: profile.crystal,
+                  });
+                  dragHistoryPushedRef.current = true;
+                }
+
+                dragAnchorRef.current = { x, y };
                 setProfile((prev) => ({
                   ...prev,
                   base: {
                     ...prev.base,
                     buildings: prev.base.buildings.map((b) =>
-                      b.uid === dragUid ? { ...b, x, y } : b
+                      moveSet.has(b.uid) ? { ...b, x: b.x + dx, y: b.y + dy } : b
                     ),
                   },
                 }));
               }}
               onCellPointerUp={(dragged) => {
                 if (mode === 'build' && draggingUidRef.current) {
-                  if (dragged) notify('Здание перемещено');
+                  if (dragged && dragHistoryPushedRef.current) {
+                    const count =
+                      selectedUids.length > 1 && selectedUids.includes(draggingUidRef.current)
+                        ? selectedUids.length
+                        : 1;
+                    notify(count > 1 ? `Перемещено объектов: ${count}` : 'Здание перемещено');
+                  }
                   draggingUidRef.current = null;
+                  dragAnchorRef.current = null;
+                  dragHistoryPushedRef.current = false;
                 }
               }}
               onCellHover={setHoverCell}
@@ -1083,6 +1373,14 @@ export function App() {
                 ) : (
                   <div className="flex gap-2">
                     <button
+                      onClick={handleUndoBuild}
+                      disabled={historyCount === 0}
+                      className="flex items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-2.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                      title="Отменить действие (Ctrl/Cmd+Z)"
+                    >
+                      <Undo2 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
                       onClick={() => {
                         void storage.saveProfile(profile);
                         notify('База сохранена');
@@ -1151,6 +1449,118 @@ export function App() {
           )}
 
           {mode === 'build' && (() => {
+            if (selectedBuildings.length > 1) {
+              const typeCounts = new Map<string, number>();
+              let upgradableCount = 0;
+              let totalAlloy = 0;
+              let totalCrystal = 0;
+              let deletableCount = 0;
+              for (const b of selectedBuildings) {
+                typeCounts.set(b.typeId, (typeCounts.get(b.typeId) ?? 0) + 1);
+                const def = getBuildingDef(b.typeId);
+                if (def?.deletable) deletableCount++;
+                const nextLvl = def?.levels.find((l) => l.level === b.level + 1);
+                if (nextLvl) {
+                  upgradableCount++;
+                  totalAlloy += nextLvl.upgradeAlloy;
+                  totalCrystal += nextLvl.upgradeCrystal;
+                }
+              }
+              const canAffordAll =
+                upgradableCount > 0 && profile.alloy >= totalAlloy && profile.crystal >= totalCrystal;
+
+              return (
+                <div className="bastion-panel w-full shrink-0 space-y-2.5 rounded-xl border-cyan-400/50 bg-cyan-950/20 p-3.5 lg:w-[260px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-cyan-300">
+                      Выбрано объектов: {selectedBuildings.length}
+                    </h3>
+                    <button
+                      onClick={() => {
+                        setSelectedUids([]);
+                        setMovingGroup(false);
+                      }}
+                      className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] text-slate-300 hover:text-white"
+                      title="Снять выделение (Esc)"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {Array.from(typeCounts.entries()).map(([typeId, count]) => {
+                      const def = getBuildingDef(typeId);
+                      return (
+                        <span
+                          key={typeId}
+                          className="flex items-center gap-1 rounded-md border border-slate-700/80 bg-slate-950/70 px-1.5 py-0.5 text-[10px] text-slate-200"
+                        >
+                          <EntityIcon id={typeId} size={13} />
+                          {def?.name ?? typeId} ×{count}
+                        </span>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-slate-300">
+                    Зажми любой выделенный объект и перетащи всю группу, либо нажми «Переместить».
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {FEATURE_FLAGS.enableUpgrades && (
+                      <button
+                        onClick={handleUpgradeSelectedGroup}
+                        disabled={upgradableCount === 0}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                          upgradableCount === 0
+                            ? 'bg-slate-800 text-slate-500'
+                            : canAffordAll
+                            ? 'bg-sky-600 text-white hover:bg-sky-500'
+                            : 'border border-rose-500/40 bg-slate-800/80 text-rose-300 opacity-80'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1">
+                          <ArrowUpCircle className="h-3.5 w-3.5" />
+                          {upgradableCount > 0 ? `Улучшить (${upgradableCount})` : 'Макс. ур.'}
+                        </span>
+                        {upgradableCount > 0 && (
+                          <span
+                            className={`rounded bg-slate-950/60 px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                              canAffordAll ? 'text-amber-300' : 'text-rose-400'
+                            }`}
+                          >
+                            {totalAlloy} Спл
+                            {totalCrystal > 0 ? ` · ${totalCrystal} Кр` : ''}
+                          </span>
+                        )}
+                      </button>
+                    )}
+                    <button
+                      onClick={() => {
+                        setMovingGroup(true);
+                        setMovingUid(null);
+                        notify('Кликните по новой позиции для группы');
+                      }}
+                      className={`flex flex-1 items-center justify-center gap-1 rounded-lg border px-3 py-2 text-xs ${
+                        movingGroup
+                          ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                          : 'border-slate-700 bg-slate-800 hover:bg-slate-700'
+                      }`}
+                    >
+                      <Move className="h-3.5 w-3.5" />
+                      Переместить
+                    </button>
+                    {deletableCount > 0 && (
+                      <button
+                        onClick={handleDeleteSelectedGroup}
+                        className="flex items-center justify-center gap-1 rounded-lg border border-rose-800 bg-rose-950/60 px-3 py-2 text-xs text-rose-300 hover:bg-rose-900/60"
+                        title={`Удалить выбранные (${deletableCount})`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            }
+
             const hoveredB = hoverCell
               ? profile.base.buildings.find((b) => b.x === hoverCell.x && b.y === hoverCell.y)
               : null;

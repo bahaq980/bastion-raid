@@ -21,6 +21,7 @@ export interface RenderState {
   effects?: SimEffect[];
   hoverCell?: { x: number; y: number } | null;
   selectedUid?: string | null;
+  selectedUids?: Set<string>;
   selectedUnitUids?: Set<string>;
   selectionBox?: { startX: number; startY: number; endX: number; endY: number } | null;
   abilityPreview?: { radius: number; color: string } | null;
@@ -280,7 +281,7 @@ export function renderBoard(
       (state.effects?.some(
         (fx) => fx.kind === 'smoke' && Math.hypot(b.x - fx.x, b.y - fx.y) <= fx.radius
       ) ?? false);
-    const isSelected = state.selectedUid === b.uid;
+    const isSelected = state.selectedUid === b.uid || (state.selectedUids?.has(b.uid) ?? false);
     const isDependent = dependentTurretUids.has(b.uid);
 
     // Soft ground contact shadow under every building
