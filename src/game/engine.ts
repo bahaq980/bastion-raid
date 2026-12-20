@@ -208,12 +208,30 @@ export class BattleEngine {
     this.finished = true;
   }
 
-  private recomputePower(): void {
+  private recomputePower(notifyPowerLoss = false): void {
     const alive = this.buildings.filter((b) => !b.destroyed);
     const grid = computePowerGrid(alive);
     this.powerEdges = grid.edges;
     for (const b of this.buildings) {
-      b.powered = !b.destroyed && grid.poweredUids.has(b.uid);
+      const wasPowered = b.powered;
+      const nowPowered = !b.destroyed && grid.poweredUids.has(b.uid);
+      b.powered = nowPowered;
+      if (notifyPowerLoss && wasPowered && !nowPowered && !b.destroyed) {
+        const def = getBuildingDef(b.typeId);
+        if (def?.category === 'turret') {
+          this.effects.push({
+            uid: this.nextUid('fx'),
+            kind: 'floating_text',
+            x: b.x,
+            y: b.y - 0.35,
+            radius: 0,
+            ttl: 1.1,
+            maxTtl: 1.1,
+            color: '#f43f5e',
+            text: '⚡ ОТКЛЮЧЕНО',
+          });
+        }
+      }
     }
   }
 
@@ -613,17 +631,22 @@ export class BattleEngine {
       const def = getBuildingDef(b.typeId);
       if (!def) continue;
 
-      // Mine trigger
+      // Mine trigger (ground units only)
       if (b.typeId === 'mine' && !b.triggered) {
         const triggerRadius = def.triggerRadius ?? 1.2;
         const stunDuration = def.stunDuration ?? 2.5;
-        const triggeredBy = this.units.find(
-          (u) => u.hp > 0 && Math.hypot(u.x - b.x, u.y - b.y) <= triggerRadius
-        );
+        const triggeredBy = this.units.find((u) => {
+          if (u.hp <= 0) return false;
+          const uDef = getUnitDef(u.typeId);
+          if (uDef?.flying) return false;
+          return Math.hypot(u.x - b.x, u.y - b.y) <= triggerRadius;
+        });
         if (triggeredBy) {
           b.triggered = true;
           b.destroyed = true;
           for (const u of this.units) {
+            const uDef = getUnitDef(u.typeId);
+            if (uDef?.flying) continue;
             if (Math.hypot(u.x - b.x, u.y - b.y) <= triggerRadius + 0.6) {
               u.stunTimer = Math.max(u.stunTimer, stunDuration);
             }
@@ -840,7 +863,7 @@ export class BattleEngine {
       }
       if (b.typeId === 'relay' || b.typeId === 'core') {
         this.gridVersion += 1;
-        this.recomputePower();
+        this.recomputePower(true);
       }
     }
   }
@@ -863,10 +886,18 @@ export class BattleEngine {
 
     const storageBonusAlloy = this.buildings
       .filter((b) => b.typeId === 'storage' && b.destroyed)
-      .reduce((acc, b) => acc + (getBuildingDef(b.typeId)?.lootBonusAlloy ?? 80), 0);
+      .reduce((acc, b) => {
+        const base = getBuildingDef(b.typeId)?.lootBonusAlloy ?? 80;
+        const mult = 1 + (b.level - 1) * 0.45;
+        return acc + Math.round(base * mult);
+      }, 0);
     const storageBonusCrystal = this.buildings
       .filter((b) => b.typeId === 'storage' && b.destroyed)
-      .reduce((acc, b) => acc + (getBuildingDef(b.typeId)?.lootBonusCrystal ?? 30), 0);
+      .reduce((acc, b) => {
+        const base = getBuildingDef(b.typeId)?.lootBonusCrystal ?? 30;
+        const mult = 1 + (b.level - 1) * 0.45;
+        return acc + Math.round(base * mult);
+      }, 0);
 
     const ratio = stars === 3 ? 1 : stars === 2 ? 0.75 : stars === 1 ? 0.45 : 0.1;
     const lootAlloy = Math.round(this.baseRewardAlloy * ratio) + storageBonusAlloy;

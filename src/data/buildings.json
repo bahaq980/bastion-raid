@@ -74,7 +74,7 @@
     "color": "#10b981",
     "levels": [
       { "level": 1, "hp": 420, "damage": 22, "upgradeAlloy": 100, "upgradeCrystal": 30 },
-      { "level": 2, "hp": 540, "damage": 24, "upgradeAlloy": 180, "upgradeCrystal": 60 },
+      { "level": 2, "hp": 540, "damage": 29, "upgradeAlloy": 180, "upgradeCrystal": 60 },
       { "level": 3, "hp": 680, "damage": 38, "upgradeAlloy": 280, "upgradeCrystal": 100 }
     ]
   },
@@ -98,7 +98,7 @@
     "color": "#f97316",
     "levels": [
       { "level": 1, "hp": 380, "damage": 35, "upgradeAlloy": 150, "upgradeCrystal": 50 },
-      { "level": 2, "hp": 490, "damage": 40, "upgradeAlloy": 240, "upgradeCrystal": 90 },
+      { "level": 2, "hp": 490, "damage": 46, "upgradeAlloy": 240, "upgradeCrystal": 90 },
       { "level": 3, "hp": 620, "damage": 60, "upgradeAlloy": 360, "upgradeCrystal": 140 }
     ]
   },
@@ -120,7 +120,7 @@
     "color": "#ec4899",
     "levels": [
       { "level": 1, "hp": 350, "damage": 55, "upgradeAlloy": 170, "upgradeCrystal": 65 },
-      { "level": 2, "hp": 460, "damage": 54, "upgradeAlloy": 270, "upgradeCrystal": 110 },
+      { "level": 2, "hp": 460, "damage": 72, "upgradeAlloy": 270, "upgradeCrystal": 110 },
       { "level": 3, "hp": 590, "damage": 92, "upgradeAlloy": 400, "upgradeCrystal": 170 }
     ]
   },
@@ -128,7 +128,7 @@
     "id": "mine",
     "name": "ЭМ-мина",
     "category": "trap",
-    "description": "Скрыта до срабатывания (радиус 1.2). Оглушает юнитов на 2.5с.",
+    "description": "Скрыта до срабатывания (радиус 1.2). Оглушает наземных юнитов на 2.5с.",
     "hp": 120,
     "costAlloy": 50,
     "costCrystal": 25,

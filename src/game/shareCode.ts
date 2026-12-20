@@ -72,17 +72,25 @@ export function decodeBaseCode(
     }
 
     const occupied = new Set<string>();
+    const counts = new Map<string, number>();
     let coreCount = 0;
+    let powerScore = 0;
     const buildings: PlacedBuilding[] = [];
 
     for (let i = 0; i < parsed.buildings.length; i++) {
       const b = parsed.buildings[i];
-      if (!b || typeof b.type !== 'string' || !getBuildingDef(b.type)) {
+      if (!b || typeof b.type !== 'string') {
         return { ok: false, error: `Неизвестное здание: ${String(b?.type)}` };
+      }
+      const def = getBuildingDef(b.type);
+      if (!def) {
+        return { ok: false, error: `Неизвестное здание: ${String(b.type)}` };
       }
       if (
         typeof b.x !== 'number' ||
         typeof b.y !== 'number' ||
+        !Number.isInteger(b.x) ||
+        !Number.isInteger(b.y) ||
         b.x < 1 ||
         b.x >= GRID_SIZE - 1 ||
         b.y < 1 ||
@@ -95,13 +103,31 @@ export function decodeBaseCode(
         return { ok: false, error: 'Обнаружено наложение зданий' };
       }
       occupied.add(key);
+
+      const nextCount = (counts.get(b.type) ?? 0) + 1;
+      if (nextCount > def.maxCount) {
+        return { ok: false, error: `Превышен лимит «${def.name}» (макс. ${def.maxCount})` };
+      }
+      counts.set(b.type, nextCount);
+
       if (b.type === 'core') coreCount++;
+      const safeLevel =
+        typeof b.level === 'number' && Number.isFinite(b.level)
+          ? Math.max(1, Math.min(3, Math.floor(b.level)))
+          : 1;
+
+      if (def.category === 'turret') powerScore += 20 * safeLevel;
+      else if (b.type === 'relay') powerScore += 8 * safeLevel;
+      else if (b.type === 'mine') powerScore += 10 * safeLevel;
+      else if (b.type === 'wall') powerScore += 3 * safeLevel;
+      else if (b.type === 'core') powerScore += 25 * safeLevel;
+
       buildings.push({
         uid: `friend_${i}`,
         typeId: b.type,
         x: b.x,
         y: b.y,
-        level: typeof b.level === 'number' && b.level >= 1 ? Math.min(3, b.level) : 1,
+        level: safeLevel,
       });
     }
 
@@ -109,15 +135,21 @@ export function decodeBaseCode(
       return { ok: false, error: 'На базе должно быть ровно одно Ядро (core)' };
     }
 
+    const difficulty: BotBase['difficulty'] =
+      powerScore >= 220 ? 'hard' : powerScore >= 110 ? 'medium' : 'easy';
+    const rewardAlloy = Math.round(Math.min(480, Math.max(80, 60 + powerScore * 1.15)));
+    const rewardCrystal = Math.round(Math.min(180, Math.max(25, 20 + powerScore * 0.4)));
+    const trophies = Math.round(Math.min(420, Math.max(80, 70 + powerScore * 0.9)));
+
     return {
       ok: true,
       bot: {
         id: 'friend_challenge',
         name: `Вызов друга: ${parsed.name || 'База'}`,
-        difficulty: 'medium',
-        trophies: 250,
-        rewardAlloy: 260,
-        rewardCrystal: 90,
+        difficulty,
+        trophies,
+        rewardAlloy,
+        rewardCrystal,
         schemaVersion: CURRENT_SCHEMA_VERSION,
         buildings,
       },

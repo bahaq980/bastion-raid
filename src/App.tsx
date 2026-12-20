@@ -136,6 +136,7 @@ export function App() {
   const engineRef = useRef<BattleEngine | null>(null);
   const shakeRef = useRef(0);
   const draggingUidRef = useRef<string | null>(null);
+  const hasLoadedProfileRef = useRef(false);
   const selectionBoxRef = useRef<{
     startX: number;
     startY: number;
@@ -145,7 +146,10 @@ export function App() {
   const raidDownRef = useRef<{ gx: number; gy: number; cellX: number; cellY: number } | null>(null);
 
   useEffect(() => {
-    void storage.loadProfile().then(setProfile);
+    void storage.loadProfile().then((loaded) => {
+      hasLoadedProfileRef.current = true;
+      setProfile(loaded);
+    });
     void storage.listOpponents().then(setOpponents);
     const params = new URLSearchParams(window.location.search);
     const baseParam = params.get('base');
@@ -158,6 +162,11 @@ export function App() {
       }
     }
   }, []);
+
+  useEffect(() => {
+    if (!hasLoadedProfileRef.current) return;
+    void storage.saveProfile(profile);
+  }, [profile]);
 
   useEffect(() => {
     if (mode !== 'raid') return;
