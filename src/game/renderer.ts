@@ -203,6 +203,25 @@ export function renderBoard(
     }
   }
 
+  // Scout mode: automatically highlight the most vulnerable relay (weak point!)
+  let weakPointRelayUid: string | null = null;
+  let weakPointCount = 0;
+  if (state.mode === 'scout') {
+    for (const cand of aliveBuildings) {
+      if (cand.typeId !== 'relay') continue;
+      const withoutCand = aliveBuildings.filter((b) => b.uid !== cand.uid);
+      const sim = computePowerGrid(withoutCand);
+      let drops = 0;
+      for (const uid of sim.unpoweredTurretUids) {
+        if (state.poweredUids.has(uid)) drops++;
+      }
+      if (drops > weakPointCount) {
+        weakPointCount = drops;
+        weakPointRelayUid = cand.uid;
+      }
+    }
+  }
+
   // Animated power conduits with glowing aura & traveling energy pulse
   const pulse = 0.55 + 0.3 * Math.sin(state.timeSec * 4.5);
   for (const edge of state.powerEdges) {
@@ -282,11 +301,24 @@ export function renderBoard(
     const r = cellSize * 0.38;
 
     if (b.typeId === 'core') {
-      // Ambient reactor aura
-      const aura = ctx.createRadialGradient(cx, cy, r * 0.2, cx, cy, r * 1.45);
-      aura.addColorStop(0, 'rgba(245, 158, 11, 0.36)');
-      aura.addColorStop(0.6, 'rgba(16, 185, 129, 0.1)');
-      aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      const lowCore =
+        state.mode === 'raid' &&
+        typeof simB.hp === 'number' &&
+        typeof simB.maxHp === 'number' &&
+        simB.maxHp > 0 &&
+        simB.hp / simB.maxHp < 0.5;
+      // Ambient reactor aura (pulses crimson-amber when Core drops below 50% HP)
+      const aura = ctx.createRadialGradient(cx, cy, r * 0.2, cx, cy, r * (lowCore ? 1.7 : 1.45));
+      if (lowCore) {
+        const danger = 0.35 + 0.28 * Math.sin(state.timeSec * 9);
+        aura.addColorStop(0, `rgba(244, 63, 94, ${danger})`);
+        aura.addColorStop(0.6, 'rgba(245, 158, 11, 0.16)');
+        aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      } else {
+        aura.addColorStop(0, 'rgba(245, 158, 11, 0.36)');
+        aura.addColorStop(0.6, 'rgba(16, 185, 129, 0.1)');
+        aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      }
       ctx.fillStyle = aura;
       ctx.beginPath();
       ctx.arc(cx, cy, r * 1.45, 0, Math.PI * 2);
@@ -361,6 +393,21 @@ export function renderBoard(
       ctx.beginPath();
       ctx.arc(cx, cy, r * (0.24 + 0.06 * Math.sin(state.timeSec * 5.5)), 0, Math.PI * 2);
       ctx.fill();
+
+      // Scout mode: weak-point reticle on the relay that shuts down the most turrets
+      if (state.mode === 'scout' && weakPointRelayUid === b.uid && weakPointCount > 0) {
+        const wpPulse = 0.55 + 0.4 * Math.sin(state.timeSec * 6);
+        ctx.save();
+        ctx.strokeStyle = `rgba(244, 63, 94, ${wpPulse})`;
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 1.28, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+        drawTimerBadge(ctx, cx, cy - cellSize * 0.48, `-${weakPointCount} ⚡`, '#fb7185');
+      }
     } else if (b.typeId === 'wall') {
       const half = cellSize * 0.37;
       // Seamless neighbor bridges first

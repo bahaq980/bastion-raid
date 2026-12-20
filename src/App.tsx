@@ -337,6 +337,9 @@ export function App() {
             ? { ...rawRes, trophyDelta: 0 }
             : rawRes;
           setBattleResult(res);
+          if (res.stars >= 1) {
+            sound.play('victory');
+          }
           if (!isPracticeRaid && selectedBot.id.startsWith('random_lvl_') && res.stars >= 1) {
             const playedDiff =
               'raidDifficulty' in selectedBot

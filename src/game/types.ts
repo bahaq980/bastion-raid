@@ -185,7 +185,7 @@ export interface SimEffect {
   text?: string;
 }
 
-export type BattleEventKind = 'shoot' | 'laser' | 'mortar' | 'explosion' | 'emp' | 'smoke';
+export type BattleEventKind = 'shoot' | 'laser' | 'mortar' | 'explosion' | 'emp' | 'smoke' | 'power_down' | 'victory';
 
 export interface BattleResult {
   destructionPct: number;

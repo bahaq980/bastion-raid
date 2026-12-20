@@ -76,6 +76,31 @@ class SoundManager {
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
       osc.start(now);
       osc.stop(now + 0.22);
+    } else if (kind === 'power_down') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(52, now + 0.45);
+      gain.gain.setValueAtTime(0.14, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+      osc.start(now);
+      osc.stop(now + 0.45);
+    } else if (kind === 'victory') {
+      const notes = [523.25, 659.25, 783.99];
+      notes.forEach((freq, i) => {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(freq, now + i * 0.09);
+        g.gain.setValueAtTime(0.001, now + i * 0.09);
+        g.gain.exponentialRampToValueAtTime(0.1, now + i * 0.09 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.35);
+        o.connect(g);
+        g.connect(ctx.destination);
+        o.start(now + i * 0.09);
+        o.stop(now + i * 0.09 + 0.36);
+      });
+      osc.disconnect();
+      gain.disconnect();
     }
   }
 }

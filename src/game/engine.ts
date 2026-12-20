@@ -226,6 +226,7 @@ export class BattleEngine {
     });
     const grid = computePowerGrid(activeForGrid);
     this.powerEdges = grid.edges;
+    let lostTurretPower = false;
     for (const b of this.buildings) {
       const wasPowered = b.powered;
       const nowPowered = !b.destroyed && grid.poweredUids.has(b.uid);
@@ -233,6 +234,7 @@ export class BattleEngine {
       if (notifyPowerLoss && wasPowered && !nowPowered && !b.destroyed) {
         const def = getBuildingDef(b.typeId);
         if (def?.category === 'turret') {
+          lostTurretPower = true;
           this.effects.push({
             uid: this.nextUid('fx'),
             kind: 'floating_text',
@@ -246,6 +248,9 @@ export class BattleEngine {
           });
         }
       }
+    }
+    if (lostTurretPower) {
+      this.callbacks?.onEvent?.('power_down');
     }
   }
 
