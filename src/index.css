@@ -1,19 +1,82 @@
 @import "tailwindcss";
 
+@keyframes nebulaDrift {
+  0% {
+    transform: translate3d(-2%, -1%, 0) scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate3d(2%, 2%, 0) scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-2%, -1%, 0) scale(1);
+    opacity: 0.85;
+  }
+}
+
+@keyframes scanSweep {
+  0% {
+    transform: translateY(-100%);
+  }
+  100% {
+    transform: translateY(100vh);
+  }
+}
+
 @layer base {
   body {
-    background-color: #070b14;
+    position: relative;
+    min-height: 100vh;
+    background-color: #050911;
     background-image:
-      radial-gradient(ellipse 80% 55% at 50% -10%, rgba(245, 158, 11, 0.14), transparent 60%),
-      radial-gradient(ellipse 60% 50% at 10% 85%, rgba(14, 165, 233, 0.12), transparent 55%),
-      radial-gradient(ellipse 55% 45% at 92% 75%, rgba(244, 63, 94, 0.1), transparent 55%),
-      linear-gradient(rgba(148, 163, 184, 0.045) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
-    background-size: 100% 100%, 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+      linear-gradient(rgba(56, 189, 248, 0.055) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(56, 189, 248, 0.055) 1px, transparent 1px),
+      linear-gradient(rgba(148, 163, 184, 0.032) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(148, 163, 184, 0.032) 1px, transparent 1px),
+      radial-gradient(ellipse 90% 60% at 50% 0%, #101d35 0%, #070d19 52%, #04070e 100%);
+    background-size: 144px 144px, 144px 144px, 36px 36px, 36px 36px, 100% 100%;
     background-attachment: fixed;
     color: #f1f5f9;
     font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     overflow-x: hidden;
+  }
+
+  /* Drifting atmospheric nebula glow layer */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: -12%;
+    z-index: -2;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse 46% 38% at 18% 18%, rgba(245, 158, 11, 0.16), transparent 65%),
+      radial-gradient(ellipse 44% 40% at 82% 24%, rgba(56, 189, 248, 0.15), transparent 65%),
+      radial-gradient(ellipse 48% 42% at 62% 84%, rgba(244, 63, 94, 0.13), transparent 68%),
+      radial-gradient(ellipse 40% 34% at 15% 82%, rgba(16, 185, 129, 0.11), transparent 65%);
+    animation: nebulaDrift 20s ease-in-out infinite;
+    will-change: transform, opacity;
+  }
+
+  /* Subtle tactical radar scanline sweep */
+  body::after {
+    content: "";
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 180px;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(
+      180deg,
+      transparent 0%,
+      rgba(56, 189, 248, 0.045) 55%,
+      rgba(251, 191, 36, 0.03) 75%,
+      transparent 100%
+    );
+    animation: scanSweep 9s linear infinite;
+    will-change: transform;
   }
 
   button {

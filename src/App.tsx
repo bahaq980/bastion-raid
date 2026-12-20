@@ -6,6 +6,7 @@ import {
   Trophy,
   Volume2,
   VolumeX,
+  Music,
   Zap,
   ArrowUpCircle,
   Move,
@@ -93,6 +94,13 @@ export function App() {
   const [opponents, setOpponents] = useState<BotBase[]>(BOTS);
   const [mode, setMode] = useState<ScreenMode>('menu');
   const [soundOn, setSoundOn] = useState(FEATURE_FLAGS.enableSound);
+  const [musicOn, setMusicOn] = useState(() => {
+    try {
+      return localStorage.getItem('bastion_raid_music') !== '0';
+    } catch {
+      return true;
+    }
+  });
   const [showLegend, setShowLegend] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -269,6 +277,31 @@ export function App() {
   useEffect(() => {
     sound.enabled = soundOn;
   }, [soundOn]);
+
+  useEffect(() => {
+    sound.setMusicEnabled(musicOn);
+    try {
+      localStorage.setItem('bastion_raid_music', musicOn ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, [musicOn]);
+
+  useEffect(() => {
+    sound.setMusicMode(mode === 'raid' ? 'raid' : 'menu');
+  }, [mode]);
+
+  useEffect(() => {
+    const unlock = () => {
+      sound.unlockAndStartMusic();
+    };
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
 
   const startRaid = useCallback(
     (bot: BotBase, practice = false) => {
@@ -729,9 +762,18 @@ export function App() {
             </div>
           )}
           <button
+            onClick={() => setMusicOn((m) => !m)}
+            className={`bastion-btn-surface rounded-lg p-2 transition ${
+              musicOn ? 'text-sky-300' : 'text-slate-500'
+            }`}
+            title={musicOn ? 'Выключить музыку' : 'Включить музыку'}
+          >
+            <Music className="h-4 w-4" />
+          </button>
+          <button
             onClick={() => setSoundOn((s) => !s)}
             className="bastion-btn-surface rounded-lg p-2 text-slate-200"
-            title="Звук"
+            title="Звуковые эффекты"
           >
             {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
           </button>
